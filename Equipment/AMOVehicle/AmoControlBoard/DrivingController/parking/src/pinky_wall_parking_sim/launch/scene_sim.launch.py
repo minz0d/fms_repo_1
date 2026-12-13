@@ -29,7 +29,7 @@ from launch.launch_description_sources import (
     PythonLaunchDescriptionSource,  # .launch.py 읽기
 )
 from launch.substitutions import LaunchConfiguration  # 인자 값 읽기
-from launch_ros.actions import Node  # static tf 발행
+from launch_ros.actions import Node  # 노드 실행
 from pinky_mujoco.description import expand_urdf  # 핑키 xacro 펼치기
 
 # --- 이 패키지 ---------------------------------------------------------------------
@@ -112,26 +112,16 @@ def setup(context):
     if cfg and not os.path.isfile(cfg):  # 오타를 launch 시작 때 알림
         raise FileNotFoundError(f'physics_config not found: {cfg}')
     args['physics_config'] = cfg
-    tfs = [
-        Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name=f'parked_{i}_tf',
-            arguments=[
-                '--x',
-                f'{x:.4f}',
-                '--y',
-                f'{y:.4f}',
-                '--yaw',
-                f'{yaw:.6f}',
-                '--frame-id',
-                'world',
-                '--child-frame-id',
-                f'parked_{i}',
-            ],
+    tfs = []
+    if parked:  # 평가용 정답 위치: 핑키 수와 무관하게 노드 하나 (parked_tf_node 머리말)
+        tfs.append(
+            Node(
+                package='pinky_wall_parking_sim',
+                executable='parked_tf_node',
+                name='parked_tf',
+                parameters=[{'poses': [float(v) for pose in parked for v in pose]}],
+            )
         )
-        for i, (x, y, yaw) in enumerate(parked)
-    ]
     lidar = LaunchConfiguration('lidar_model').perform(context)
     if lidar not in LIDARS:  # 오타를 launch 시작 때 알림
         raise ValueError(f'lidar_model must be one of {sorted(LIDARS)}: {lidar}')

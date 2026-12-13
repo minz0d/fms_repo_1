@@ -1,7 +1,8 @@
 """src/pinky_wall_parking_maneuver/test/slot_fusion_helpers.py - 칸 융합 시험 장면
 
-역할: slot_fusion 시험의 장면 (20 deg 돌린 지도, 빈 칸·이웃 차·차선·연석 선) 과 도우미 (to_map, seg, div, run,
-      err). (test_slot_fusion.py 에서 나눔, 파일 200 줄 규칙)
+역할: slot_fusion 시험의 장면 (20 deg 돌린 지도, 빈 칸·이웃 차·차선·연석 선) 과 도우미 (to_map, seg, div, cells,
+      run, err). 이웃 차 = 라이다 물체 칸 (차체 크기 안 1 cm 격자 점, 모양 무관 규칙).
+      (test_slot_fusion.py 에서 나눔, 파일 200 줄 규칙)
 """
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
@@ -52,9 +53,21 @@ def div(x):
     return seg((x, -0.26), (x, -0.14))
 
 
+def cells(cars, hl=0.05, hw=0.045):
+    """Return the 1 cm grid points (map) the lidar sees on cars (scene centers)."""
+    k = [i / 100 for i in range(-5, 6)]  # 격자 (m)
+    return [
+        to_map((x + a, y + b))
+        for x, y in cars
+        for a in k
+        for b in k
+        if abs(a) <= hl and abs(b) <= hw
+    ]
+
+
 def run(lines, cars=CARS, x=0.3, diag=None):
     return fuse(
-        lines, [to_map(c) for c in cars], to_map((x, 0.0)) + (ROT,), FP, diag=diag
+        lines, to_map((x, 0.0)) + (ROT,), FP, diag=diag, occ=cells(cars)
     )  # 로봇: 차선 위, 칸 쪽
 
 

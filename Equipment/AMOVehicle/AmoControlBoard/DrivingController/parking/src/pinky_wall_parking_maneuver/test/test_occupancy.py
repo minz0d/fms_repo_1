@@ -4,12 +4,11 @@
 
 역할: 칸 안에 라이다에 보이는 물체가 있으면 (모양과 관계없이) 그 칸을 후보에서 빼는지 확인.
 방법: test_slot_fusion 의 장면 (230 x 120 칸 3 개, 가운데 빈 칸) 을 그대로 씀
-      - LidarView: 같은 격자에 min_hits 장 이상 맞아야 물체, max_range 밖 점은 버림, 원통 점은 원통 중심도 쌓임
-      - 상자 모서리 조각 (점 2 개, 5 cm 옆에 같은 상자의 면) 은 원통이 아님, 홀로 선 점 2 개 묶음은 원통
+      - LidarView: 같은 격자에 min_hits 장 이상 맞아야 물체, max_range 밖 점은 버림
       - 가운데 칸에 평평한 물체 (원통 아님) 가 있으면 가운데 칸은 후보가 아님. 이유 occupied
-      - 이웃이 핑키가 아니어도 (차 중심 없음) 카메라 칸에 물체가 없으면 cam+lidar
+      - 이웃이 무엇이든 (평평한 면, 핑키 크기 칸) 카메라 칸에 물체가 없으면 cam+lidar
       - 이웃 물체가 나눔 선 바로 옆 (칸 밖 5 mm) 까지 와 있어도 빈 칸은 그대로
-      - 카메라 칸이 라이다 빈 공간 중심과 20 mm 달라도 카메라 위치를 씀 (occ 없으면 이전 규칙 = lidar(cam mismatch))
+      - 카메라 나눔 선을 20 mm 옮기면 칸도 그만큼 (위치 = 카메라, 라이다 = 빈 칸 확인), occ 없으면 cam only
       - 가운데 칸이 차 있고 다음 칸 선이 보이면 다음 빈 칸을 고름
       - occluders: 물체 격자 중 로봇 앞쪽 것만 로봇 기준 상자 (격자 크기, 높이 1 m) 로 돌려줌 (카메라 가림용)
 실행: cd ~/pinky_wall_parking && python3 -m pytest -q
@@ -23,16 +22,16 @@ import math  # 각도
 import numpy as np  # 점 배열
 
 # --- 이 패키지 ---------------------------------------------------------------------
-from pinky_wall_parking_maneuver.obstacles import ObsParams  # 원통 파라미터
 from pinky_wall_parking_maneuver.occupancy import LidarView  # 시험 대상
 from pinky_wall_parking_maneuver.slot_fusion import fuse  # 시험 대상
 from slot_fusion_helpers import (
-    CARS,  # 차 중심 (같은 폴더)
+    CARS,  # 이웃 차 자리 (같은 폴더)
     CURB,  # 연석 선 (같은 폴더)
     EMPTY,  # 빈 칸 중심 (같은 폴더)
     FP,  # 장면의 칸 규격 (같은 폴더)
     LANE,  # 차선 쪽 선 (같은 폴더)
     ROT,  # 지도 회전 (같은 폴더)
+    cells,  # 차 자리 -> 라이다 물체 칸 (같은 폴더)
     div,  # 나눔 선 (같은 폴더)
     seg,  # 선 만들기 (같은 폴더)
     to_map,  # 장면 -> 지도 (같은 폴더)
@@ -47,14 +46,9 @@ def face(x0, x1, y):
 
 
 def run(lines, cars, occ, diag=None):
-    return fuse(
-        lines,
-        [to_map(c) for c in cars],
-        to_map((0.3, 0.0)) + (ROT,),
-        FP,
-        diag=diag,
-        occ=occ,
-    )
+    """Fuse with the lidar cells of cars (scene) and the extra object points occ."""
+    occ = np.vstack([np.reshape(cells(cars), (-1, 2)), np.reshape(occ, (-1, 2))])
+    return fuse(lines, to_map((0.3, 0.0)) + (ROT,), FP, diag=diag, occ=occ)
 
 
 def dist(f, scene_xy):
@@ -63,7 +57,7 @@ def dist(f, scene_xy):
 
 
 def test_lidar_view_counts_scans_and_range():
-    view = LidarView(ObsParams(), min_hits=3, max_range=1.2)
+    view = LidarView(min_hits=3, max_range=1.2)
     wall = np.array([[0.503, -0.203], [0.513, -0.203], [0.523, -0.203]])
     far = np.array([[2.0, 0.0], [2.005, 0.0]])
     for k in range(3):
@@ -77,28 +71,6 @@ def test_lidar_view_counts_scans_and_range():
         and np.all(np.abs(occ[:, 1] + 0.205) < 1e-9)
         and occ[:, 0].max() < 0.6
     )
-
-
-def test_lidar_view_keeps_pucks():
-    view, c = LidarView(ObsParams()), np.array([0.6, -0.2])
-    ang = np.radians(np.arange(150, 211, 10))  # 센서 쪽 반원
-    pts = c + 0.025 * np.column_stack([np.cos(ang), np.sin(ang)])
-    for _ in range(3):
-        view.update(pts, (0.0, -0.2))
-    assert np.linalg.norm(view.pucks()[0] - c) < 0.001 and len(view.occupied()) >= 3
-
-
-def test_fragment_next_to_a_face_is_not_a_puck():
-    view = LidarView(ObsParams())
-    frag = np.array([[0.600, -0.150], [0.606, -0.150]])  # 점 2 개 조각
-    side = np.array(
-        [[0.650 + 0.005 * k, -0.150] for k in range(20)]
-    )  # 44 mm 옆에서 이어지는 면
-    lone = np.array([[0.300, 0.400], [0.306, 0.400]])  # 주변에 아무것도 없는 조각
-    for _ in range(3):
-        view.update(np.vstack([frag, side, lone]), (0.0, 0.0))
-    pucks = view.pucks()
-    assert len(pucks) == 1 and np.linalg.norm(pucks[0] - [0.303, 0.4]) < 0.03
 
 
 def test_object_in_slot_is_occupied():
@@ -150,10 +122,8 @@ def test_camera_sets_position():
     lines = [LANE, CURB, div(0.735)]  # 라이다 빈 공간 중심과 20 mm 차이
     f = run(lines, CARS, np.zeros((0, 2)))[0]
     assert f.src['check'] == 'cam+lidar' and abs(dist(f, EMPTY) - 0.020) < 1e-6
-    old = fuse(lines, [to_map(c) for c in CARS], to_map((0.3, 0.0)) + (ROT,), FP)[
-        0
-    ]  # occ 없음 = 이전 규칙
-    assert old.src['check'] == 'lidar(cam mismatch)'
+    bare = fuse(lines, to_map((0.3, 0.0)) + (ROT,), FP)[0]  # 라이다 확인 없음
+    assert bare.src['check'] == 'cam only'
 
 
 def test_next_slot_when_first_is_occupied():
@@ -168,7 +138,7 @@ def test_next_slot_when_first_is_occupied():
 
 def test_occluders_are_cells_ahead_in_the_robot_frame():
     # 로봇: +y 를 봄
-    view = LidarView(ObsParams())
+    view = LidarView()
     pose = (0.2, 0.1, math.radians(90.0))
     pts = np.array(
         [[0.205, 0.505], [0.405, 0.105], [0.205, -0.295]]

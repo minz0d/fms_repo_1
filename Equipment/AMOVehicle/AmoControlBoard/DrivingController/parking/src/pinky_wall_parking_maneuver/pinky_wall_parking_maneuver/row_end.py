@@ -15,6 +15,8 @@
       Streak: 줄 끝이 영상 n 장 연속일 때만 넘김 (한 장만 선이 짧게 잡혀 멈추던 문제, 12-07 실물 AB_C_f_1)
       open_ends: 확정한 칸의 앞뒤 끝 중 이웃 칸이 없는 쪽 (줄의 첫·마지막 칸). 같은 차선 쪽 선이 그 끝 나눔 선에서
       (tol_l 안) 끝나고 그 너머 tol_l 을 지도가 봤고 선이 없으면 이웃 칸 없음 (줄 끝과 같은 판정). 못 봤으면 있다고 봄.
+      end_states: 같은 판정의 세 상태 (open / near / unseen = 끝 너머를 덜 봄). 주차 계획은 unseen 끝 상자
+      때문에 실패하면 그 끝 상자 없이 한 번 더 계획 (실제 이웃 물체는 라이다 격자가 막음, 12-10 none_A_r_2)
       주차 계획은 없는 쪽에 이웃 칸 상자 (keep_lines) 를 두지 않음 (빈 바닥을 막아 칸 A 경로 계산이 실패하던 문제,
       12-09 시뮬 lot_par 칸 A 와 실물 none_f_A_lp_1)
 실행: 라이브러리 (slot_search_node 에서 호출, test_row_end)
@@ -65,23 +67,32 @@ class Streak:
         return value if self.count >= self.n else None
 
 
-def open_ends(lines, robot, fp, lmap, slot, length):
-    """Return the slot ends (-1 rear, +1 front along the slot yaw) with no neighbor
-    slot: the lane-side line ends at that divider and the floor past it is clear.
+def end_states(lines, robot, fp, lmap, slot, length):
+    """Return {end: state} for the slot ends (-1 rear, +1 front along the slot yaw):
+    'open' (the lane-side line ends at that divider and the floor past it is clear =
+    no neighbor slot), 'near' (neighbor slot: the line goes on or a line is seen past
+    it) or 'unseen' (the floor past the line end was not seen enough).
 
     slot: (cx, cy, yaw) in the frame of lines, length: slot length (m).
     """
     fr = frame(lines, robot, fp)
     if fr is None:
-        return ()
+        return {-1: 'unseen', 1: 'unseen'}
     e, n, t0, (s0, s1) = fr
     u = np.array([math.cos(slot[2]), math.sin(slot[2])])  # 칸 길이 방향
     sc = float(e @ np.asarray(slot[:2]))  # 칸 중심 (선 방향 위치)
-    out = []
+    out = {}
     for k in (-1, 1):
         g = math.copysign(1.0, k * float(u @ e))  # 이 끝이 선 방향 앞 (+1) / 뒤 (-1)
         s_end = s1 if g > 0 else s0  # 그쪽 선 끝
         past = g * (s_end - (sc + g * length / 2))  # 선 끝이 나눔 선을 넘은 길이
-        if past < fp.tol_l and lmap.clear_ahead(e * s_end + n * t0, g * e, fp.tol_l):
-            out.append(k)
-    return tuple(out)
+        look = lmap.look_ahead(e * s_end + n * t0, g * e, fp.tol_l)
+        near = past >= fp.tol_l or look == 'line'  # 선이 이어짐 / 너머에 선
+        out[k] = 'near' if near else ('open' if look == 'clear' else 'unseen')
+    return out
+
+
+def open_ends(lines, robot, fp, lmap, slot, length):
+    """Return the slot ends (-1 / +1) with no neighbor slot (end_states 'open')."""
+    states = end_states(lines, robot, fp, lmap, slot, length)
+    return tuple(k for k, s in states.items() if s == 'open')

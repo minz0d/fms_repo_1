@@ -4,7 +4,7 @@
 
 ```text
 (주차 칸 지도에 흔한 증거 격자 + 지도 맞춤 자세 보정)
-1. 사진마다 line_extract 선 마스크 (대비 기준, 이웃 차 상자 뺌) 와 보인 영역 (시야, near~far, 차에 안 가려진 바닥)
+1. 사진마다 line_extract 선 마스크 (대비 기준, 라이다 물체 칸과 그 뒤 뺌) 와 보인 영역 (시야, near~far, 차에 안 가려진 바닥)
    을 위에서 본 격자로 만든다
 2. 자세 보정 (correct, 기본 끔): 사진의 차선 쪽 선 (line_fit: 그 선의 칸 전체로 맞춘 선) 을 지도 기준 선
    (처음 ref_frames 장 평균) 과 비교해 방향·옆 위치 차이의 gain 배만큼 보정 (corr: odom -> 지도) 을 갱신.
@@ -14,7 +14,8 @@
 3. 보정된 자세로 두 격자를 지도 격자에 회전·이동 (warpAffine) 해서 센다 (선으로 보인 횟수, 보인 횟수)
 4. 보인 횟수 >= min_seen, 선 비율 >= min_ratio 인 칸 = 선 -> line_fit.fit_lines / line_slot.find_slots (지도 좌표)
 오도메트리 오차는 움직인 거리만큼 쌓이므로 칸 근처 짧은 구간만 쌓고 탐색마다 새 지도로 시작한다
-clear_ahead: 선 끝 너머 바닥을 봤고 선이 없는지 (탐색의 줄 끝 판정과 이웃 칸 없는 칸 끝, row_end.row_end · open_ends)
+clear_ahead: 선 끝 너머 바닥을 봤고 선이 없는지 (탐색의 줄 끝 판정, row_end.row_end)
+look_ahead: 같은 바닥이 clear / line / unseen (덜 봄) 중 무엇인지 (칸 끝 이웃 상태, row_end.end_states)
 with_camera(px_tol=...): 영상 한 줄이 바닥 px_tol 보다 넓은 먼 바닥은 지도에 넣지 않음 (lp.far 를 카메라 모델로 줄임).
   12-04 시뮬: 출발 직후 0.64-0.70 m (한 줄 9-11 mm) 의 앞 나눔 선으로 칸을 확정해 앞뒤 오차 최대 6.3 mm
 믿을 거리 (sure, m): 그 안에서 본 것만 따로 센 격자를 하나 더 둔다 (evidence / lines 의 sure=True).

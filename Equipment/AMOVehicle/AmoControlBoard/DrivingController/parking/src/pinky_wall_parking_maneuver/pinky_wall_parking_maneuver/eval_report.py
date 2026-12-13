@@ -3,10 +3,12 @@
 주차 평가 계산과 요약
 
 역할: 칸 좌표 끝 자세 오차 (slot_error), 이웃 핑키까지 거리 (neighbors), 칸 안 판정 (in_slot), 결과 요약 문장
-      (summary). (slot_parallel_eval.py 의 SlotParallelEval 가 상속, 파일 200 줄 규칙)
+      (summary), 칸 종류 (slot_kind: parallel / perp) 별 침범·넘침 (intr_at, over_at).
+      (slot_parallel_eval.py 의 SlotParallelEval 가 상속, 파일 200 줄 규칙)
 """
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
+import itertools  # 번호 세기
 import math  # 각도
 
 # --- ROS 2, 외부 라이브러리 -------------------------------------------------------
@@ -14,8 +16,21 @@ from rclpy.time import Time  # tf 최신
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.obstacles import robot_obb  # 차체 상자
+from pinky_wall_parking_maneuver.perp_park import (
+    intrusion,  # 직각: 양옆 칸 침범
+    overshoot,  # 직각: 뒤 선 넘침
+    perp_goal,  # 직각 목표 자세
+)
 from pinky_wall_parking_maneuver.pose_math import yaw_of  # 쿼터니언 -> yaw
-from pinky_wall_parking_maneuver.slot_lines import side_overshoot  # 폭 방향 선 넘침
+from pinky_wall_parking_maneuver.slot_lines import (
+    line_intrusion,  # 평행: 앞뒤 칸 침범
+    side_overshoot,  # 평행: 폭 방향 선 넘침
+)
+
+KINDS = {
+    'parallel': (line_intrusion, side_overshoot),
+    'perp': (intrusion, overshoot),
+}  # 칸 종류 -> (침범, 넘침) 계산
 
 
 class EvalReport:
@@ -35,7 +50,7 @@ class EvalReport:
         """Parked Pinky boxes from tf world -> parked_<i> (looked up once)."""
         if self.parked is None:
             found, at = [], []
-            for i in range(self.max_parked):
+            for i in itertools.count():  # parked_0, 1, ... 없는 번호에서 멈춤
                 if not self.buf.can_transform('world', f'parked_{i}', Time()):
                     break
                 t = self.buf.lookup_transform('world', f'parked_{i}', Time()).transform
@@ -59,8 +74,19 @@ class EvalReport:
                 )
         return self.parked or []
 
+    def intr_at(self, pose):
+        """Return the neighbor slot intrusion (m) of pose for this slot kind."""
+        return KINDS[self.kind][0](pose, self.slot, self.sp, self.op)
+
+    def over_at(self, pose):
+        """Return the line overshoot (m): parallel = lane / curb side, perp = back."""
+        return KINDS[self.kind][1](pose, self.slot, self.sp, self.op)
+
     def in_slot(self, pose):
         x, y, a = self.slot.to_slot(pose)
+        if self.kind == 'perp':  # 목표 자세 (전방 / 후방) 와의 차이
+            g = self.slot.to_slot(perp_goal(self.slot, self.op, self.sp.entry_gear))
+            return x - g[0], y - g[1], math.remainder(a - g[2], 2 * math.pi)
         return x + (self.op.body_x[0] + self.op.body_x[1]) / 2, y, a  # 차체 중심 (근사)
 
     def summary(self):
@@ -77,7 +103,7 @@ class EvalReport:
             f' | intrusion truth {self.intr_gt * 1000:.1f} / odom '
             f'{self.intr_odom * 1000:.1f} mm'
             f' | side over max {self.over * 1000:.1f} / end '
-            f'{side_overshoot(self.gt, self.slot, self.sp, self.op) * 1000:.1f} mm'
+            f'{self.over_at(self.gt) * 1000:.1f} mm'
             f' | neighbor min gap {clear} | odom err max {self.err_xy * 1000:.1f} mm '
             f'{math.degrees(self.err_yaw):.2f} deg ({self.samples} samples)'
             + (f' | found slot {self.slot_error()}' if self.found else '')

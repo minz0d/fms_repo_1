@@ -49,9 +49,7 @@ def render(cam, pose):
 
 
 class Still:
-    """Stand-in for LidarView: object cells in the two occupied slots, no pucks, no
-    occluders.
-    """
+    """Stand-in for LidarView: object cells in the two occupied slots, no occluders."""
 
     cell = 0.01
 
@@ -66,9 +64,6 @@ class Still:
                 for dy in np.arange(-0.03, 0.031, 0.01)
             ]
         )
-
-    def pucks(self, *_):
-        return []
 
     def occupied(self):
         return self.pts

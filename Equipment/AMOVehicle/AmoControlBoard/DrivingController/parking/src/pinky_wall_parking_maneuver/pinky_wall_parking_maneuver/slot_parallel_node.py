@@ -4,10 +4,10 @@
 
 역할: 라이다가 본 물체 격자로 찬 이웃 칸과 칸 둘레 물체 (모양 무관, slot_neighbors) 를 정하고 평행 칸 경로 (slot_parallel)
       를 만들어 차량식으로 따라가 주차한다.
-- 구독: odom, scan, tf, 탐색이 넘긴 칸 (slot_goal.GoalInbox: goal, goal_size, goal_cars,
-  goal_occ). 발행:
+- 구독: odom, scan, tf, 탐색이 넘긴 칸 (slot_goal.GoalInbox: goal, goal_size, goal_occ).
+  발행:
   cmd_vel, slot_parallel/state, slot_parallel/path. 서비스: slot_parallel/start (Trigger)
-방법: OBSERVE (정지, 스캔 -> 물체 격자) -> PLAN -> DRIVE -> ALIGN -> DONE. 탐색이 이웃 차를 넘기면 OBSERVE
+방법: OBSERVE (정지, 스캔 -> 물체 격자) -> PLAN -> DRIVE -> ALIGN -> DONE. 탐색이 물체 격자를 넘기면 OBSERVE
       생략, PLAN 은 칸 안 경로부터 (settle 과 겹침). DRIVE 의 앞보기보다 짧은 기어와 ALIGN 은 방향 추종 (fine). 안전
       정지 = self_filter (odom 끊김, 차체에 닿는 스캔 점, 들린 앞판이 가리면 PAUSE 뒤 재개). 칸 = 파라미터 (실험) 또는
       goal (탐색 칸, 크기 = 같은 시각 goal_size)
@@ -57,7 +57,6 @@ from pinky_wall_parking_maneuver.self_filter import (
     SelfFilter,  # 안전 정지 (자기 몸 제외)
 )
 from pinky_wall_parking_maneuver.slot_goal import GoalInbox  # 탐색이 넘긴 칸 정보
-from pinky_wall_parking_maneuver.slot_lines import line_intrusion  # 칸 선 침범 깊이
 from pinky_wall_parking_maneuver.slot_parallel import (
     Slot,  # 칸
     SlotParams,  # 칸 파라미터
@@ -65,14 +64,18 @@ from pinky_wall_parking_maneuver.slot_parallel import (
 
 
 class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
-    def __init__(self):
-        super().__init__('slot_parallel')
+    def __init__(self, name='slot_parallel'):  # 이름 = 토픽 앞 (perp_park_node 도 씀)
+        super().__init__(name)
         self.cp, self.sp0, self.op = (
             declare(self, CarParams),
             declare(self, SlotParams),
             ObsParams(),
         )
-        self.sp, self.goal_t, self.inbox = self.sp0, None, GoalInbox(self, self.on_goal)
+        self.sp, self.goal_t, self.inbox = (
+            self.sp0,
+            None,
+            GoalInbox(self, self.on_goal, name),
+        )
         self.p = p = {
             n: self.declare_parameter(n, v).value
             for n, v in (
@@ -114,16 +117,16 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
         self.buf = Buffer()  # tf (라이다 장착 자세)
         self.tfl = TransformListener(self.buf, self)
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.state_pub = self.create_publisher(String, 'slot_parallel/state', 10)
-        self.path_pub = self.create_publisher(Path, 'slot_parallel/path', 10)
+        self.state_pub = self.create_publisher(String, f'{name}/state', 10)
+        self.path_pub = self.create_publisher(Path, f'{name}/path', 10)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(
             LaserScan, 'scan', self.on_scan, qos_profile_sensor_data
         )
-        self.create_service(Trigger, 'slot_parallel/start', self.on_start)
+        self.create_service(Trigger, f'{name}/start', self.on_start)
         self.create_timer(0.05, self.on_timer)  # 20 Hz
         self.get_logger().info(
-            f'slot_parallel ready: style {self.sp.style}, entry {self.sp.entry_gear}, '
+            f'{name} ready: style {self.sp.style}, entry {self.sp.entry_gear}, '
             f'keep_lines {self.sp.keep_lines}, laser yaw '
             f'{p["laser_yaw_offset_deg"]} deg'
         )
@@ -137,9 +140,9 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
             and self.now() - self.odom_t > self.p['odom_timeout']
         ):
             return self.stop('STOP odom timeout')
-        box = self.inbox  # 탐색이 넘긴 크기·이웃 차
+        box = self.inbox  # 탐색이 넘긴 크기·물체 격자
         # 둘 다 왔으면 관측 생략
-        got = box.cars.get(self.goal_t) if self.goal_t in box.sizes else None
+        got = box.occ.get(self.goal_t) if self.goal_t in box.sizes else None
         if self.phase == 'OBSERVE' and (
             got is not None or self.now() - self.t0 >= self.p['observe_time']
         ):
@@ -152,14 +155,11 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                     length=length,
                     width=width,
                     open_ends=box.ends.get(self.goal_t, ()),
+                    unseen_ends=box.unseen.get(self.goal_t, ()),
                 )
             self.set_phase('PLAN')
             # 물체 격자
-            occ = (
-                box.occ.get(self.goal_t, [])
-                if got is not None
-                else self.view.occupied().tolist()
-            )
+            occ = got if got is not None else self.view.occupied().tolist()
             threading.Thread(target=self.plan, args=(occ,), daemon=True).start()
         elif self.phase == 'PLAN':
             self.cmd_pub.publish(Twist())  # 계획 중 정지
@@ -182,9 +182,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                 ) if kind == 'wait' else self.set_phase(self.phase)
             if kind == 'wait':  # 자기 부품이 라이다를 가림 -> 풀릴 때까지 정지
                 return self.cmd_pub.publish(Twist())
-            self.intr = max(
-                self.intr, line_intrusion(self.odom, self.slot, self.sp, self.op)
-            )
+            self.intr = max(self.intr, self.intrusion())  # 칸 선 침범 (m)
             self.cmd_pub.publish(twist(*self.follow.step(self.odom)))
             if self.follow.done:
                 self.finish_drive()

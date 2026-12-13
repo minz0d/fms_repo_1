@@ -14,6 +14,7 @@ import time  # 계획 시간
 
 # --- 외부 라이브러리 ---------------------------------------------------------------
 import numpy as np  # 점 배열
+from obstacle_helpers import parked_box  # 세워 둔 차 상자 (위치를 아는 시험 장면)
 from pinky_wall_parking_maneuver.astar_motion import HaParams  # 탐색 파라미터
 
 # --- 이 패키지 ---------------------------------------------------------------------
@@ -25,7 +26,6 @@ from pinky_wall_parking_maneuver.hybrid_astar import HybridAStar  # 계획기
 from pinky_wall_parking_maneuver.obstacles import (
     ObsParams,  # 장애물 파라미터
     Obstacles,  # 장애물 묶음
-    pinky_obstacle,  # 퍼크 -> 상자
 )
 
 CAR, OP = CarParams(), ObsParams()  # 기본 파라미터
@@ -97,8 +97,8 @@ def test_curvature_limit():
 def test_parallel_between_two_pinkies():
     obs = Obstacles(
         boxes=[
-            pinky_obstacle((0.283, 0.0), 0.0, OP),
-            pinky_obstacle((0.733, 0.0), 0.0, OP),
+            parked_box((0.283, 0.0), 0.0, OP),
+            parked_box((0.733, 0.0), 0.0, OP),
         ]
     )  # 주차 핑키 2 대
     ha = HybridAStar(obs, (-0.6, 1.3, -0.10, 0.6), CAR, OP)  # 아래쪽 -0.10 = 연석

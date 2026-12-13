@@ -130,5 +130,5 @@ def test_open_ends_travel_with_goal():
     box = GoalInbox(wire, lambda pose, t: got.append(t))
     sender = GoalSender(wire)
     for k, e in enumerate(((), (-1,), (1,), (-1, 1))):
-        sender.send((0.5, -0.2, 0.0), (0.23, 0.12), [], Time(sec=k), ends=e)
+        sender.send((0.5, -0.2, 0.0), (0.23, 0.12), Time(sec=k), ends=e)
         assert box.ends[got[-1]] == e and box.sizes[got[-1]] == (0.23, 0.12)

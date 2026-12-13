@@ -9,9 +9,11 @@
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import math  # 삼각 함수
 import time  # 멈춤 대기
+from dataclasses import replace  # 칸 파라미터 바꾸기
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.car_path import PathFollower  # 경로 추종
+from pinky_wall_parking_maneuver.slot_lines import line_intrusion  # 칸 선 침범 깊이
 from pinky_wall_parking_maneuver.slot_neighbors import (
     neighbor_boxes,  # 찬 칸·물체 상자 (모양 무관)
 )
@@ -41,7 +43,31 @@ class ParallelSteps:
             max(0.0, self.p['settle'] - (self.now() - self.t0))
         )  # 다 멈춘 자세에서 칸 밖 계획
         start, t_in = self.odom, self.now() - t  # 출발 자세, 칸 안 + 멈춤 대기 시간
-        self.gears = plan_slot_parallel(
+        self.gears = self.plan_from(start, nbs, inside, why)
+        if not self.gears and self.sp.unseen_ends:  # 덜 본 끝 상자 탓일 수 있음
+            self.get_logger().info(
+                f'plan failed ({why["reason"]}), again without the boxes at the '
+                f'unseen ends {list(self.sp.unseen_ends)} (lidar cells stay)'
+            )
+            self.sp = replace(
+                self.sp,
+                open_ends=self.sp.open_ends + self.sp.unseen_ends,
+                unseen_ends=(),
+            )
+            self.gears = self.plan_from(start, nbs, inside, why)
+        ok = 'ok' if self.gears else f'failed ({why["reason"]})'
+        n = len(self.gears or [])
+        self.get_logger().info(
+            f'plan {ok} in {self.now() - t:.1f} s (in-slot + settle {t_in:.1f} '
+            f's), gears {n}, '
+            f'slot {self.sp.length:.3f} x {self.sp.width:.3f} m, '
+            f'open ends {list(self.sp.open_ends)} | ' + '; '.join(notes)
+        )
+        self.set_phase('READY' if self.gears else 'FAIL')
+
+    def plan_from(self, start, nbs, inside, why):
+        """Return the gears from start into the slot with self.sp, or None."""
+        return plan_slot_parallel(
             start,
             self.slot,
             nbs,
@@ -52,15 +78,10 @@ class ParallelSteps:
             why=why,
             inside=inside,
         )
-        ok = 'ok' if self.gears else f'failed ({why["reason"]})'
-        n = len(self.gears or [])
-        self.get_logger().info(
-            f'plan {ok} in {self.now() - t:.1f} s (in-slot + settle {t_in:.1f} '
-            f's), gears {n}, '
-            f'slot {self.sp.length:.3f} x {self.sp.width:.3f} m, '
-            f'open ends {list(self.sp.open_ends)} | ' + '; '.join(notes)
-        )
-        self.set_phase('READY' if self.gears else 'FAIL')
+
+    def intrusion(self):
+        """Return how far (m) the body is in the neighbor slots now."""
+        return line_intrusion(self.odom, self.slot, self.sp, self.op)
 
     def finish_drive(self):
         x, y, a = self.slot.to_slot(self.odom)  # 칸 좌표 base 자세

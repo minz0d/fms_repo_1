@@ -5,7 +5,7 @@
 ```text
 실시간 재생 (replay_search.sh) 은 영상을 받는 때가 매번 달라 결과가 흔들림 -> bag 메시지를 시각 순서대로 직접 넣음.
 노드와 같은 것: 출발 = CRUISE 때 odom, 스캔 -> LidarView (라이다 장착 = tf_static + laser_yaw 보정),
-스캔 3 장 뒤부터 영상 0.2 s 마다 -> LineMap.add (이웃 원통 상자 + 물체 가림) -> lines (LaneRef: 차선보다 로봇 쪽 조각 뺌)
+스캔 3 장 뒤부터 영상 0.2 s 마다 -> LineMap.add (라이다 물체 칸과 그 뒤 가림) -> lines (LaneRef: 차선보다 로봇 쪽 조각 뺌)
 -> fuse (occ, measured 는 mem)
 스캔마다 차체 앞 / 칸 쪽 옆 가장 가까운 라이다 점까지 거리의 최소값 min_gap_mm (근거리 보정 REAL_NEAR 한 점) 과,
 탐색 충돌 방지 (search_guard, guard_gap 0.03) 에 처음 걸린 때 guard (노드라면 거기서 정지 + FAIL. 여기서는 계속 봄).

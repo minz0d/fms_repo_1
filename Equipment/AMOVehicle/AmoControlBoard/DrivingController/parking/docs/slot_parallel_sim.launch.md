@@ -20,6 +20,10 @@
         실물과 같은 토픽) 하고 탐색 노드가 그것을 받음, search 일 때만)
       size_free (true = 탐색 노드가 표준 칸 크기 없이 카메라로 잰 변 + 본 나눔 선 기억으로 칸 찾기, 기본 false),
       slot_yaw (평가 정답 칸의 진행 방향, 장면 좌표 deg, 비우면 0. 출발이 -x 쪽인 주차장 (lot_sim) 은 180)
+      park_node (slot_parallel = 평행 주차 노드 / perp_park = 직각 주차 노드, 토픽·서비스 앞 이름도 같음),
+      slot_kind (평가기 칸 종류: parallel / perp. perp 는 slot_yaw = 칸 입구 -> 안쪽, slot_length = 깊이,
+      slot_width = 폭 (주차 노드에도 넘김), 침범 = 양옆 칸, 넘침 = 뒤 선, 끝 자세 = 목표와 차이),
+      max_align (정렬 횟수 한도, 비우면 노드 기본 3. 직각 3a 는 lot_sim 이 1)
 실행: ros2 launch pinky_wall_parking_maneuver slot_parallel_sim.launch.py entry_gear:=-1
       ros2 launch pinky_wall_parking_maneuver slot_parallel_sim.launch.py scene:=scene_line_parallel_230.yaml \
           slot_length:=0.230 style:=video

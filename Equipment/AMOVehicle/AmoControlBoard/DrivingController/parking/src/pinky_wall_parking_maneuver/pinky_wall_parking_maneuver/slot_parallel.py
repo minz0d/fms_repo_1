@@ -70,6 +70,7 @@ class SlotParams:
     keep_lines: bool = False  # True: 앞뒤 이웃 칸도 장애물 (칸 선 넘지 않기)
     line_margin: float = 0.0  # keep_lines 칸 선 여유 (m, 칸 쪽으로)
     open_ends: tuple = ()  # 이웃 칸이 없는 끝 (-1 뒤 / +1 앞, 칸 방향): 상자 없음
+    unseen_ends: tuple = ()  # 끝 너머를 덜 본 끝: 계획 실패 때만 상자 없이 다시
     max_gears: int = 30  # 전체 기어 수 상한 (230 칸 13, 170 칸 23~24)
     area: float = 2.0  # 칸 밖 계획 범위 = 칸 길이의 이 배수
 
