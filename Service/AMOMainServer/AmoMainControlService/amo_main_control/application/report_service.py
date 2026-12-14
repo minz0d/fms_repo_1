@@ -182,9 +182,14 @@ class VehicleReportService:
             restored = self._consume(vehicle, rc.Stream.STATUS, report.seq, code)
             vehicle.x_m, vehicle.y_m = report.x_m, report.y_m
             vehicle.yaw_rad, vehicle.speed_mps = report.yaw_rad, report.speed_mps
+            level = vehicle.battery.level
             vehicle.battery.update(report.battery_v)
+            # A settled battery level can make a vehicle eligible (or not):
+            # without this a ride waiting since the vehicle connected would
+            # wait for the next request.
+            settled = vehicle.battery.level is not level
             watch_mismatch(ctx, vehicle, report.state)
         ctx.flush()
-        if restored:
+        if restored or settled:
             self.dispatch.try_dispatch()
         return code
