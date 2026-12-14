@@ -9,7 +9,9 @@ are not connected. Signs in with a staff account (ADMIN or OPERATOR):
     amo-fms board 7                             # "출발": passenger of ride 7 is on board
     amo-fms alight 7                            # passenger got off
     amo-fms cancel 7
-    amo-fms stop 1 | resume 1 | approve 1 | recall 1
+    amo-fms stop 1 | resume 1 | approve 1
+    amo-fms recall 1                            # out of service and home (dispatch OFF)
+    amo-fms enable 1 | disable 1                # back into / out of dispatch
 """
 
 from __future__ import annotations
@@ -116,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     ride.add_argument('destination')
     for name in ('board', 'alight', 'cancel'):
         sub.add_parser(name).add_argument('request_id', type=int)
-    for name in ('stop', 'resume', 'approve', 'recall'):
+    for name in ('stop', 'resume', 'approve', 'recall', 'enable', 'disable'):
         sub.add_parser(name).add_argument('vehicle_id', type=int)
     args = parser.parse_args(argv)
     host, port = args.host, args.port
@@ -141,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
         elif command == 'cancel':
             path = f'/api/rides/{args.request_id}/cancellations'
             answer = call(host, port, 'POST', path, token)
+        elif command in ('enable', 'disable'):
+            path = f'/api/vehicles/{args.vehicle_id}/dispatch-enabled'
+            body = {'enabled': command == 'enable'}
+            answer = call(host, port, 'PUT', path, token, body)
         else:
             action = 'restart-approval' if command == 'approve' else command
             path = f'/api/vehicles/{args.vehicle_id}/{action}'
