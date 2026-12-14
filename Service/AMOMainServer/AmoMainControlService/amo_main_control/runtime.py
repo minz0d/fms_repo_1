@@ -97,14 +97,16 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
         if operations is None:
             operations = MemoryOperations(fms.store)
         return Runtime(
-            StaffApi(auth, operations, fms.operator), workers=(Ticker(fms).run,)
+            StaffApi(auth, operations, fms.operator, fms.rides, fms.perception),
+            workers=(Ticker(fms).run,),
         )
     if not settings.simulation:
         return Runtime(StaffApi(auth, operations))
     fms, simulator = _simulation(settings, stack)
     if operations is None:
         operations = MemoryOperations(fms.store, signals=simulator.signals.snapshot)
-    return Runtime(StaffApi(auth, operations, fms.operator), simulator)
+    staff = StaffApi(auth, operations, fms.operator, fms.rides, fms.perception)
+    return Runtime(staff, simulator)
 
 
 def _memory_accounts(settings: Settings) -> MemoryAccounts:
