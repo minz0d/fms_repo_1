@@ -128,8 +128,11 @@ class AgentNode(Node):
             self.get_logger().warning(f'bad drive status: {error}')
 
     def _tick(self) -> None:
-        self.agent.step()
-        self.agent.publish_status()
+        try:
+            self.agent.step()
+            self.agent.publish_status()
+        except Exception as error:  # noqa: BLE001  a report must not stop the node
+            self.get_logger().error(f'report failed: {error!r}')
 
     # Bus for VehicleAgent ---------------------------------------------------
 

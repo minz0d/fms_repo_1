@@ -204,6 +204,8 @@ class VehicleAgent:
 
     def on_drive_status(self, info: dict) -> None:
         with self._lock:
+            if not self.epoch:
+                return
             pose = info.get('map_pose')
             if pose is not None and len(pose) == 3:
                 self.map_pose = (float(pose[0]), float(pose[1]), float(pose[2]))
@@ -231,6 +233,8 @@ class VehicleAgent:
     def step(self) -> None:
         """Periodic: a charged vehicle in the depot becomes IDLE."""
         with self._lock:
+            if not self.epoch:
+                return  # Not registered yet: nothing to report to.
             charged = self.battery_pct is not None and self.battery_pct >= CHARGED_PCT
             if self.state == 'CHARGING' and charged:
                 self._set_state(None, 'IDLE')

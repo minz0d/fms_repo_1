@@ -166,6 +166,20 @@ class AgentTest(unittest.TestCase):
         last = self.bus.sent('cmd_result')[-1]
         self.assertEqual((last.result, last.reason_code), ('REJECTED', 'UNKNOWN_PLACE'))
 
+    def test_nothing_is_reported_before_registration(self) -> None:
+        bus = Bus()
+        agent = VehicleAgent(
+            bus, 'PINKY-01', GRAPH, 'D1', print, battery_fixed_pct=90.0, now=lambda: T0
+        )
+        agent.step()  # Would become IDLE and publish an event once registered.
+        agent.publish_status()
+        agent.on_drive_status({'state': 'arrived', 'mission': 'x'})
+        self.assertEqual(bus.out, [])
+        self.assertEqual(agent.state, 'CHARGING')
+        agent.connect()
+        agent.step()
+        self.assertEqual(agent.state, 'IDLE')
+
     def test_unknown_battery_is_sent_as_nan(self) -> None:
         bus = Bus()
         agent = VehicleAgent(bus, 'PINKY-01', GRAPH, 'S1', print, now=lambda: T0)
