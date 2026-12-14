@@ -35,12 +35,17 @@ from amo_main_control.domain.enums import VehicleState as S
 
 _log = logging.getLogger(__name__)
 
-GRAPH = load_graph()  # The shared F-17 map; stops S1-S4 are provisional.
+GRAPH = load_graph()  # The shared map (G-3): twelve kerbside stops, depot bays D1-D4.
 SIM_PLACES = place_points(GRAPH)
 HEADS = {k: (v['green_phase'], v['yellow_phase']) for k, v in GRAPH.signals.items()}
 STOP_GAP_M = 0.03  # A car waiting at a red light stops this far before the line.
 YELLOW_GO_M = 0.05  # Closer than this to the line on yellow: keep going.
-STOPS = ('S1', 'S2', 'S3', 'S4')
+STOPS = tuple(
+    sorted((k for k in SIM_PLACES if k.startswith('S')), key=lambda k: int(k[1:]))
+)
+BAYS = tuple(sorted(k for k in SIM_PLACES if k[0] == 'D' and k[1:].isdigit())) or (
+    'DEPOT',
+)
 SIM_VEHICLES = ('PINKY-01', 'PINKY-02', 'PINKY-03', 'PINKY-04')
 _FULL_V, _EMPTY_V = 7.6, 6.8  # Pinky battery curve: 100 % and 0 %.
 _READY_V = _EMPTY_V + 0.7 * (_FULL_V - _EMPTY_V)  # 70 % charging guard.
@@ -70,14 +75,16 @@ class Simulator:
         self._clock = 0.0
         self._since: dict[int, tuple[S, float]] = {}  # Car id -> (state, since).
         self._trips: dict[int, tuple[object, Trip]] = {}  # Car id -> (command, trip).
+        self._bays: dict[int, str] = {}  # Car id -> its depot bay.
         self.signals = MockSignalController(HEADS)
 
     def start(self, vehicle_nos: tuple[str, ...] = SIM_VEHICLES) -> None:
         for bay, vehicle_no in enumerate(vehicle_nos):
             if self.fms.store.vehicle_by_no(vehicle_no) is None:
                 self.fms.add_vehicle(vehicle_no)
-            car = self.link.connect(vehicle_no, 'DEPOT')
-            car.x_m += 0.08 * bay  # Side by side in the depot forecourt.
+            key = BAYS[bay % len(BAYS)]  # Each car has its own depot bay.
+            car = self.link.connect(vehicle_no, key)
+            self._bays[car.vehicle_id] = key
 
     def step(self, dt: float) -> None:
         self._clock += dt
@@ -122,6 +129,9 @@ class Simulator:
         self.link.arrive(car.vehicle_id)
         if home:
             self.link.dock(car.vehicle_id)
+            bay = self._bays.get(car.vehicle_id)
+            if bay:  # From the aisle end into its bay (a turn on the spot).
+                car.x_m, car.y_m = SIM_PLACES[bay]
 
     def _trip(self, car: MockCar) -> Trip | None:
         """The trip for the car's current drive command, planned when it changes."""

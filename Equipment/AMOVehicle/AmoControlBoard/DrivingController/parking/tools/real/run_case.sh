@@ -47,7 +47,7 @@ COMMIT=$(git -C "$REPO" rev-parse --short HEAD 2> /dev/null)
 if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no 2> /dev/null)" ]; then COMMIT="$COMMIT+수정"; fi
 TOPICS="/camera/image_raw/compressed /odom /scan /cmd_vel /tf /tf_static /slot_search/state /slot_search/debug
         /slot_parallel/state /slot_parallel/path /slot_parallel/goal /slot_parallel/goal_size /slot_parallel/goal_cars"
-END_PAT='slot parallel (DONE|FAIL)|slot search FAIL'
+END_PAT='slot parallel (DONE|FAIL)|slot search (FAIL|END)'
 if [[ " $ARGS " == *" search_only:=true "* ]]; then END_PAT='slot search (DONE|FAIL)'; fi
 
 echo "[run_case] $CASE $RUN | 인자: ${ARGS:-(없음)} | 커밋 $COMMIT"

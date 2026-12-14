@@ -12,9 +12,10 @@
          진단: 최소 거리가 나온 시각 (DRIVE 시작부터 s)·상태·정답 자세·핑키 번호, 겹친 샘플 수,
          정답 위치가 한 샘플 사이에 가장 크게 바뀐 거리 (튄 값 확인)
 - 출력 : DONE / STOP / FAIL 때 요약 한 줄 (최종 칸 좌표 차체 중심 x, y, yaw 를 정답과 odom 으로)
-- 파라미터: slot_x, slot_y, slot_yaw_deg, slot_side (정답 칸, slot_parallel_node 와 같은 값, odom
-  기준), slot_open_ends (정답 칸의 이웃 칸 없는 끝, slot_goal 비트: 1 뒤, 2 앞, 그 끝은 침범으로
-  안 셈) + SlotParams
+- 파라미터: slot_kind (parallel / perp: 직각은 침범 = 양옆 칸, 넘침 = 뒤 선, 끝 자세 = 목표 자세와
+  차이), park_node (상태를 들을 주차 노드, slot_parallel / perp_park), slot_x, slot_y,
+  slot_yaw_deg, slot_side (정답 칸, 주차 노드와 같은 값, odom 기준), slot_open_ends (정답 칸의
+  이웃 칸 없는 끝, slot_goal 비트: 1 뒤, 2 앞, 그 끝은 침범으로 안 셈) + SlotParams
 실행: ros2 launch pinky_wall_parking_maneuver slot_parallel_sim.launch.py eval:=true ...
 """
 
@@ -46,10 +47,6 @@ from pinky_wall_parking_maneuver.ros_helpers import (
     run,  # 노드 실행 (Ctrl+C 처리)
 )
 from pinky_wall_parking_maneuver.slot_goal import ends_of  # 비트 -> 칸 끝
-from pinky_wall_parking_maneuver.slot_lines import (
-    line_intrusion,  # 칸 선 침범 깊이
-    side_overshoot,  # 폭 방향 선 넘침
-)
 from pinky_wall_parking_maneuver.slot_parallel import (
     Slot,  # 칸
     SlotParams,  # 칸 파라미터
@@ -70,10 +67,12 @@ class SlotParallelEval(EvalReport, Node):
                 ('slot_y', -0.200),
                 ('slot_yaw_deg', 0.0),
                 ('slot_side', 1),
-                ('max_parked', 10),
                 ('slot_open_ends', 0),
+                ('slot_kind', 'parallel'),
+                ('park_node', 'slot_parallel'),
             )
         }
+        self.kind = p['slot_kind']  # parallel / perp (eval_report.KINDS)
         self.sp = replace(self.sp, open_ends=ends_of(p['slot_open_ends']))
         self.slot = Slot(
             p['slot_x'],
@@ -81,7 +80,6 @@ class SlotParallelEval(EvalReport, Node):
             math.radians(p['slot_yaw_deg']),
             int(p['slot_side']),
         )
-        self.max_parked = int(p['max_parked'])
         self.gt = None
         self.odom = None
         self.phase = 'IDLE'
@@ -92,8 +90,10 @@ class SlotParallelEval(EvalReport, Node):
         self.tfl = TransformListener(self.buf, self)
         self.create_subscription(PoseStamped, 'ground_truth', self.on_gt, 10)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
-        self.create_subscription(String, 'slot_parallel/state', self.on_state, 10)
-        self.create_subscription(PoseStamped, 'slot_parallel/goal', self.on_goal, 10)
+        self.create_subscription(String, f'{p["park_node"]}/state', self.on_state, 10)
+        self.create_subscription(
+            PoseStamped, f'{p["park_node"]}/goal', self.on_goal, 10
+        )
         self.create_timer(0.05, self.on_timer)  # 20 Hz
         self.get_logger().info(
             f'slot_parallel_eval ready: slot ({self.slot.cx:.3f}, {self.slot.cy:.3f}), '
@@ -139,13 +139,9 @@ class SlotParallelEval(EvalReport, Node):
         if self.phase not in ACTIVE or self.gt is None or self.odom is None:
             return
         self.samples += 1
-        self.intr_gt = max(
-            self.intr_gt, line_intrusion(self.gt, self.slot, self.sp, self.op)
-        )
-        self.intr_odom = max(
-            self.intr_odom, line_intrusion(self.odom, self.slot, self.sp, self.op)
-        )
-        self.over = max(self.over, side_overshoot(self.gt, self.slot, self.sp, self.op))
+        self.intr_gt = max(self.intr_gt, self.intr_at(self.gt))
+        self.intr_odom = max(self.intr_odom, self.intr_at(self.odom))
+        self.over = max(self.over, self.over_at(self.gt))
         me, now = robot_obb(self.gt, self.op), self.get_clock().now().nanoseconds * 1e-9
         self.t0 = now if self.t0 is None else self.t0
         if self.prev is not None:

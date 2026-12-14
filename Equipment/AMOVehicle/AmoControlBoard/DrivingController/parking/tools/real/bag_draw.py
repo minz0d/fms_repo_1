@@ -134,7 +134,7 @@ def drive_span(ev, first, last, before=1.0, after=3.0):
     ]
     ends = (
         ends
-        or [t for t, st in ev['search'] if t > start and st == 'FAIL']
+        or [t for t, st in ev['search'] if t > start and st in ('FAIL', 'END')]
         or [moves[-1]]
     )
     return start, min(last, ends[0] + after)

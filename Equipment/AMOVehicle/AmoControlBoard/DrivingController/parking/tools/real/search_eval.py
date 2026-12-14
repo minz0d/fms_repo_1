@@ -51,7 +51,8 @@ def run(ev, tfs, cam, free, laser_yaw, over=None, trace=False, snap=None):
     od[:, 3] = np.unwrap(od[:, 3])
     cruise = next(t for t, s in ev['search'] if s == 'CRUISE')
     stop = next(
-        (t for t, s in ev['search'] if t > cruise and s in ('STOP', 'FAIL')), od[-1, 0]
+        (t for t, s in ev['search'] if t > cruise and s in ('STOP', 'FAIL', 'END')),
+        od[-1, 0],
     )
 
     def pose(t):

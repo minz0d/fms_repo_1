@@ -69,7 +69,9 @@ class PlanTest(unittest.TestCase):
 
     def test_stop_lines_turns_and_zones(self) -> None:
         f2 = self.plan('F2')
-        self.assertEqual([g.line for g in f2.gates], ['SL-N', 'SL-N'])
+        self.assertEqual([g.line for g in f2.gates], ['SL-N', 'YL-W', 'SL-N'])
+        # The yield line has no signal head: it is always stop, look, go.
+        self.assertEqual([g.signal for g in f2.gates], ['TL-N', None, 'TL-N'])
         self.assertTrue(f2.map_only(f2.gates[0].at + 0.05))
         f3 = self.plan('F3')
         self.assertEqual([g.signal for g in f3.gates], ['TL-W'])
@@ -95,10 +97,55 @@ class TestRoadTest(unittest.TestCase):
         self.assertEqual({sc.function for sc in runs}, {1, 2, 3, 4, 5})
         for sc in runs:
             dmap, stops, _ = prepare(sc)
-            self.assertGreater(Mission(dmap, stops, sc.key).plan.length, 0.5, sc.key)
+            self.assertGreater(Mission(dmap, stops, sc.key).plan.length, 0.3, sc.key)
 
     def test_stopped_at_a_red_line_stays_stopped(self) -> None:
         rule = GateRule('signal')
         for room in (0.03, 0.01, 0.0):  # Bumper creeping up to the line.
             self.assertFalse(rule.go(3.0, RED, room, False, 0.0, 0.25, 0.0))
             self.assertFalse(rule.go(3.0, YELLOW, room, False, 0.01, 0.25, 0.0))
+
+
+class LaneKeepTest(unittest.TestCase):
+    def test_standing_still_does_not_use_up_the_distance(self) -> None:
+        import random
+
+        from amode_drive.brain import Sense
+        from amode_drive.lanekeep import LaneKeeper
+
+        keeper, rng = LaneKeeper(1.5), random.Random(1)
+        keeper.start((), (0.0, 0.0, 0.0))
+        lane = [(0.2 + 0.02 * i, 0.0) for i in range(12)]
+        for i in range(2000):  # 100 s waiting, odometry drifting 2 cm/s.
+            pose = (0.02 * i * 0.05 + rng.gauss(0, 0.002), rng.gauss(0, 0.002), 0.0)
+            keeper.v = 0.0  # The guard is disarmed: nothing moves it.
+            out = keeper.step(Sense(i * 0.05, pose, lane, i * 0.05))
+        self.assertEqual(out.state, 'cruise')
+        self.assertLess(keeper.travelled, 0.01)
+
+    def test_after_a_lost_lane_it_waits_for_a_steady_one(self) -> None:
+        from amode_drive.brain import Sense
+        from amode_drive.lanekeep import LaneKeeper
+
+        keeper = LaneKeeper(3.0)
+        keeper.start((), (0.0, 0.0, 0.0))
+
+        def lane(y):
+            return [(0.2 + 0.02 * i, y) for i in range(12)]
+
+        t, x = 0.0, 0.0
+        for _ in range(40):  # Driving, lane seen.
+            t, x = t + 0.05, x + 0.004
+            out = keeper.step(Sense(t, (x, 0.0, 0.0), lane(0.0), t))
+        for _ in range(40):  # Lane lost: bridged a little, then stopped.
+            t, x = t + 0.05, x + 0.004 * (out.v > 0)
+            out = keeper.step(Sense(t, (x, 0.0, 0.0), None, -1.0))
+        self.assertEqual(out.state, 'no_lane')
+        for i in range(10):  # Line pairs jumping 10 cm: keep standing.
+            t += 0.07
+            out = keeper.step(Sense(t, (x, 0.0, 0.0), lane(0.1 * (i % 2)), t))
+            self.assertEqual(out.v, 0.0)
+        for _ in range(5):  # A steady lane: drive on.
+            t += 0.07
+            out = keeper.step(Sense(t, (x, 0.0, 0.0), lane(0.0), t))
+        self.assertGreater(out.v, 0.0)

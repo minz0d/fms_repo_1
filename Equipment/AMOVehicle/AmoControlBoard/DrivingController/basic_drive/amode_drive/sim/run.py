@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from amode_map.export import to_dict
 
 from amode_drive.brain import Brain, BrainConfig
+from amode_drive.drivers import keeper_for
+from amode_drive.mission import Mission
 from amode_drive.scenarios import SCENARIOS, Scenario
 from amode_drive.signals import RED
 from amode_drive.sim.world import World
@@ -41,14 +43,26 @@ class Result:
     nearest_m: float = 9.0  # Closest centre distance to another car.
     collisions: int = 0
     vision_share: float = 0.0
+    end_lane: str = ''
     problems: list[str] = field(default_factory=list)
 
 
-def _monitor(world: World, ego, res: Result, acc: dict) -> None:
+def _monitor(world: World, ego, res: Result, acc: dict, own: bool = False) -> None:
+    """own: the robot picks its own lane (vision changes), so the error is to
+    the nearest lane, not to the planned path, and not while changing."""
     m = ego.brain.mission
     s, off = m.plan.path.project(ego.pose[:2], m.d - 0.2, m.d + 0.3)
     lane = m.plan.lane_at(s)
-    if not m.plan.map_only(s) and not m.plan.change_at(s):
+    changing = False
+    if own:
+        lane, _, off = world.dmap.graph.locate(ego.pose[:2], heading=ego.pose[2])
+        changing = ego.last is not None and ego.last.info.get('src') == 'shift'
+        settling = ego.brain.travelled - ego.brain.changed_at < 0.15
+        if settling:  # Just across: held to the looser change limit, as in map mode.
+            res.map_lateral_max = max(res.map_lateral_max, abs(off))
+    if changing or (own and settling):
+        pass
+    elif own or (not m.plan.map_only(s) and not m.plan.change_at(s)):
         if abs(off) > res.lateral_max:
             res.lateral_max, res.lateral_at = abs(off), f'{lane}@{world.t:.0f}s'
         acc['sq'] += off * off
@@ -84,8 +98,16 @@ def run(sc: Scenario, seed: int = 1, plot: str | None = None) -> Result:
     gate_mode = 'stop_and_go' if sc.signals == 'none' else 'signal'
     world = World(dmap, seed, 'sim' if sc.signals != 'none' else 'none')
     world.phase_offset = sc.phase_offset
-    ego = world.add_brain('ego', Brain(dmap, BrainConfig(gate_mode=gate_mode)),
-                          stops)  # fmt: skip
+    keep = sc.road.startswith('vision')  # Lane keeping without the map.
+    own = keep and (bool(sc.changes) or any(sc.room))
+    brain = (
+        keeper_for(sc, gate_mode)
+        if keep
+        else Brain(dmap, BrainConfig(gate_mode=gate_mode))
+    )
+    if keep:  # Its mission only tells the simulator which lane the camera sees.
+        brain.mission = Mission(dmap, stops, sc.key)
+    ego = world.add_brain('ego', brain, stops)
     for a, a_stops in zip(sc.actors, actor_stops, strict=True):
         world.add_scripted(a.name, a_stops, a.speed)
     res = Result(sc.key)
@@ -95,9 +117,12 @@ def run(sc: Scenario, seed: int = 1, plot: str | None = None) -> Result:
              if g.lanes[m.lane].road == 'junction' and m.kind in ('left', 'right')]  # fmt: skip
     while world.t < sc.seconds:
         world.step()
+        if keep:
+            ego.brain.mission.track(ego.pose)  # Ground truth, for the checks.
         if round(world.t / 0.01) % 5 == 0:
-            _monitor(world, ego, res, acc)
-        if ego.brain.mission.done and ego.v < 0.002:
+            _monitor(world, ego, res, acc, own)
+        done = ego.last and ego.last.state == 'arrived' if keep else None
+        if (done or ego.brain.mission.done) and ego.v < 0.002:
             res.arrived = True
             break
     res.seconds = round(world.t, 1)
@@ -105,11 +130,13 @@ def run(sc: Scenario, seed: int = 1, plot: str | None = None) -> Result:
     res.vision_share = acc['vision'] / max(acc['cmds'], 1)
     res.turns = turns
     ev = [e for _, e in ego.brain.events]
-    res.changes = sum(m.kind.startswith('change') for m in
-                      ego.brain.mission.plan.route.maneuvers)  # fmt: skip
+    if not keep:  # Vision runs count only the changes they made themselves.
+        res.changes = sum(m.kind.startswith('change') for m in
+                          ego.brain.mission.plan.route.maneuvers)  # fmt: skip
+    res.end_lane = world.dmap.graph.locate(ego.pose[:2], heading=ego.pose[2])[0]
     res.changes += sum(e in ('change', 'overtake') for e in ev)
     res.overtakes = ev.count('overtake')
-    res.defers = ego.brain.changer.defers
+    res.defers = ego.brain.changer.defers if not keep else 0
     for other in world.cars[1:]:
         near = min(
             math.dist(a[1:3], b[1:3])
@@ -145,6 +172,8 @@ def _check(sc: Scenario, r: Result) -> None:
         r.problems.append(f'turns {r.turns}')
     if 'changes' in exp and r.changes < exp['changes']:
         r.problems.append(f'{r.changes} lane changes')
+    if 'end_lane' in exp and not r.end_lane.startswith(exp['end_lane']):
+        r.problems.append(f'ended in lane {r.end_lane}')
     if 'overtakes' in exp and r.overtakes < exp['overtakes']:
         r.problems.append(f'{r.overtakes} overtakes')
     if r.nearest_m < 0.17:  # Car length 0.146 plus a little: a near miss.

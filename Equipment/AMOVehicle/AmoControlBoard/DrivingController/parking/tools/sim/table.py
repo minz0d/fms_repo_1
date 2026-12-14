@@ -55,15 +55,13 @@ def row(path):
 
     cr, st = stamp(find(r'slot search CRUISE')), stamp(find(r'slot search STOP'))
     ev = find(r'EVAL (DONE|STOP|FAIL)')
-    res = (
-        'search FAIL'
-        if find(r'slot search FAIL')
-        else grab(r'EVAL (DONE|STOP|FAIL)', ev)
-    )
+    end = find(r'slot search (FAIL|END)')
+    res = grab(r'slot search (FAIL|END)', end) if end else '-'
+    res = 'search ' + res if end else grab(r'EVAL (DONE|STOP|FAIL)', ev)
     res = 'no result' if res == '-' else res
     note = re.search(
-        r'slot parallel (DONE \([^)]*\)|FAIL[^\n]*)',
-        find(r'slot parallel (DONE \(|FAIL)'),
+        r'(?:slot parallel|perp park) (DONE \([^)]*\)|FAIL[^\n]*)',
+        find(r'(slot parallel|perp park) (DONE \(|FAIL)'),
     )
     if note and '(' in note.group(1):
         res += ' ' + note.group(1)[5:]

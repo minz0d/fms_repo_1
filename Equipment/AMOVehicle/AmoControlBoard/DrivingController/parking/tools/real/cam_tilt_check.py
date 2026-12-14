@@ -56,7 +56,8 @@ def frames(bag):
     if cruise is None:
         return []
     stop = next(
-        (t for t, s in ev['search'] if t > cruise and s in ('STOP', 'FAIL')), od[-1, 0]
+        (t for t, s in ev['search'] if t > cruise and s in ('STOP', 'FAIL', 'END')),
+        od[-1, 0],
     )
 
     def pose(t):

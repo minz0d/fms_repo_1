@@ -1,9 +1,15 @@
-"""Simulation on the F-17 map: lane following and signals (simulated only)."""
+"""Simulation on the G-3 map: lanes, signals and depot bays (simulated only)."""
 
 from contextlib import ExitStack
 
 from amo_main_control.adapters.mock.signals import MockSignalController
-from amo_main_control.adapters.mock.simulator import GRAPH, HEADS, STOP_GAP_M
+from amo_main_control.adapters.mock.simulator import (
+    BAYS,
+    GRAPH,
+    HEADS,
+    SIM_PLACES,
+    STOP_GAP_M,
+)
 from amo_main_control.adapters.mock.trips import LaneRoutes, plan_trip, where
 from amo_main_control.config import Settings
 from amo_main_control.runtime import build
@@ -57,3 +63,11 @@ def test_route_estimates_follow_the_lanes() -> None:
     assert routes.between('S1', 'NOWHERE') is None
     trip = plan_trip(GRAPH, (*GRAPH.places['S4'][0], 0.0), 'S3')
     assert [head for _, head in trip.stops] == ['TL-W']
+
+
+def test_each_car_starts_in_its_own_depot_bay() -> None:
+    runtime, stack = simulation()
+    with stack:
+        cars = sorted(runtime.simulator.link.cars.values(), key=lambda c: c.vehicle_no)
+        assert [(c.x_m, c.y_m) for c in cars] == [SIM_PLACES[b] for b in BAYS]
+        assert len(set(BAYS)) == len(cars) == 4

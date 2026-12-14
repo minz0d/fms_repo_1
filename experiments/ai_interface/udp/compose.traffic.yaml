@@ -1,0 +1,61 @@
+name: amo-ai-interface-udp-traffic
+
+services:
+  ai-interface:
+    command: ["python3", "-m", "server.traffic_interface"]
+    depends_on: !override
+      driving-perception:
+        condition: service_healthy
+      traffic-lights:
+        condition: service_healthy
+      speed-signs:
+        condition: service_healthy
+    environment:
+      AMO_INTERFACE_UDP_PORT: ${AMO_UDP_PORT:-5002}
+      AMO_INTERFACE_PREVIEW_PORT: ${AMO_PREVIEW_PORT:-18082}
+      AMO_DRIVING_HTTP_URL: ${AMO_DRIVING_HTTP_URL:?Set the driving notebook HTTP URL}
+      AMO_VISION_ENDPOINTS: '{"driving-perception":"http://127.0.0.1:${AMO_VISION_PORT_1:-18121}/infer","traffic-lights":"http://127.0.0.1:${AMO_VISION_PORT_2:-18122}/infer","speed-signs":"http://127.0.0.1:${AMO_VISION_PORT_3:-18123}/infer"}'
+  driving-perception:
+    ports: !override ["127.0.0.1:${AMO_VISION_PORT_1:-18121}:8000"]
+  traffic-rules:
+    profiles: [diagnostic]
+  direction-recognition:
+    profiles: [diagnostic]
+  traffic-lights:
+    image: amo-ai-udp-traffic-models:local
+    build:
+      context: .
+      dockerfile: vision/traffic/Dockerfile
+    healthcheck: &traffic-health
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
+      interval: 3s
+      timeout: 5s
+      start_period: 45s
+      retries: 8
+    environment:
+      PINKY_VISION_ROLE: traffic-lights
+    ports: ["127.0.0.1:${AMO_VISION_PORT_2:-18122}:8000"]
+    volumes:
+      - type: bind
+        source: ${AMO_TRAFFIC_MODELS_DIR:-./models}/v2-best-epoch-010.pt
+        target: /models/v2-best-epoch-010.pt
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMO_TRAFFIC_MODELS_DIR:-./models}/signal_thresholds.json
+        target: /models/signal_thresholds.json
+        read_only: true
+        bind: {create_host_path: false}
+  speed-signs:
+    image: amo-ai-udp-traffic-models:local
+    pull_policy: never
+    healthcheck: *traffic-health
+    environment:
+      PINKY_VISION_ROLE: speed-signs
+    ports: ["127.0.0.1:${AMO_VISION_PORT_3:-18123}:8000"]
+    volumes:
+      - type: bind
+        source: ${AMO_TRAFFIC_MODELS_DIR:-./models}/yolov8s-best.pt
+        target: /models/yolov8s-best.pt
+        read_only: true
+        bind: {create_host_path: false}

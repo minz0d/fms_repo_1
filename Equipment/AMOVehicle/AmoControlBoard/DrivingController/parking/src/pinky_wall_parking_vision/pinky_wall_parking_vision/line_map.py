@@ -148,6 +148,12 @@ class LineMap:
         """Return True if the floor from map point p along unit e for dist (m) was seen
         (>= min_seen) with no line.
         """
+        return self.look_ahead(p, e, dist) == 'clear'
+
+    def look_ahead(self, p, e, dist):
+        """Return what the map knows of the floor from map point p along unit e for
+        dist (m): 'line' (a seen cell is line), 'clear' (all seen, no line) or 'unseen'.
+        """
         k = (
             np.arange(1, int(round(dist / self.lp.res)) + 1) * self.lp.res
         )  # 선 끝 다음 칸부터
@@ -161,11 +167,12 @@ class LineMap:
             and col.max() < self.size[0]
             and row.max() < self.size[1]
         ):
-            return False  # 지도 밖 = 못 봄
+            return 'unseen'  # 지도 밖 = 못 봄
         seen, hit = self.seen[row, col], self.hit[row, col]
-        return bool(
-            np.all(seen >= self.mp.min_seen) and np.all(hit < self.mp.min_ratio * seen)
-        )
+        ok = seen >= self.mp.min_seen  # 충분히 본 칸
+        if np.any(ok & (hit >= self.mp.min_ratio * seen)):
+            return 'line'
+        return 'clear' if np.all(ok) else 'unseen'
 
     def lines(self, sure=False):
         """Return merged map-frame lines as (theta, d, s0, s1) (sure: from what was seen

@@ -1,4 +1,4 @@
-"""Assemble the F-17 lane graph."""
+"""Assemble the G-3 lane graph: loop, T-junction roads and the depot aisle."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from amode_map.f17_loop import add_loop
 from amode_map.f17_roads import add_roads
 from amode_map.lanes import Registry
 
-MAP_ID, VERSION = 'amode-f17', '0.3.0'  # 0.3: unloading yard (work in progress)
+MAP_ID, VERSION = 'amode-g3', '1.0.0'  # G-3: approved 2026-12-11
 
 
 def build() -> Registry:

@@ -29,6 +29,7 @@ setup(
         'console_scripts': [
             'slot_parallel_node = pinky_wall_parking_maneuver.slot_parallel_node:main',
             'slot_parallel_eval = pinky_wall_parking_maneuver.slot_parallel_eval:main',
+            'perp_park_node = pinky_wall_parking_maneuver.perp_park_node:main',
             'slot_search_node = pinky_wall_parking_maneuver.slot_search_node:main',
             'lot_drive_node = pinky_wall_parking_maneuver.lot_drive_node:main',
             'state_text_node = pinky_wall_parking_maneuver.state_text_node:main',

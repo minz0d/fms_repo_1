@@ -91,14 +91,14 @@ for c in "${CASES[@]}"; do
   sleep "$START_WAIT"
   timeout 10 ros2 service call /slot_search/start std_srvs/srv/Trigger < /dev/null > /dev/null 2>&1
   for _ in $(seq 1 "$LIMIT"); do
-    grep -qE "EVAL (DONE|STOP|FAIL)|slot search FAIL" "$log" && break
+    grep -qE "EVAL (DONE|STOP|FAIL)|slot search (FAIL|END)" "$log" && break
     sleep 1
   done
   sleep 3                                                # 끝 자세를 조금 더 남김
   [ -n "$rec" ] && stop_group "$rec"
   stop_group "$pid"
   pkill -f "static_transform_publisher.*parked_" 2> /dev/null
-  echo "    $(grep -o -E "EVAL (DONE|STOP|FAIL)[^|]*|slot search FAIL" "$log" | head -1)"
+  echo "    $(grep -o -E "EVAL (DONE|STOP|FAIL)[^|]*|slot search (FAIL|END)" "$log" | head -1)"
   echo "    $(ls -la "$OUT/$tag.mkv" 2> /dev/null | awk '{print $5, $9}')"
 done
 tar czf "$OUT.tgz" -C "$(dirname "$OUT")" "$(basename "$OUT")"

@@ -1,37 +1,36 @@
-"""F-17 outer loop: one-way clockwise, two lanes on the left, top and right
-sides and one lane along the bottom, and the cargo unloading yard in the lower
-island (work in progress, drawing amode-map-F17-yard-wip).
+"""G-3 outer loop: one-way clockwise, two lanes on the left, top and right
+sides and one lane along the bottom, and the vehicle depot in the lower island.
 
 The outer lane is the left lane (1st lane) and the inner lane the right lane
 (2nd lane). Straight sides are split where a road joins, so lane-change pairs
-line up one to one.
+line up one to one. The depot is a dead-end aisle off the bottom lane: in by a
+right turn, a turn on the spot at the bays, out by a right turn onto the same
+lane. Its two turns are tighter than the vision limit and are driven slowly on
+a laid path (validate.KNOWN_TIGHT).
 """
 
 from __future__ import annotations
 
 from itertools import pairwise
 
-from amode_map.lanes import CARGO, SCHOOL_30, Registry
+from amode_map.lanes import CITY_50, SCHOOL_30, Registry
 from amode_map.shapes import arc, line
 
 OUT, INN = 137.5, 332.5  # top / left lane centres from the board edge
 ROUT, RINN = 2302.5, 2107.5  # right side lane centres
 BOT = 2087.5  # bottom lane centre
-TOP_X = (580.0, 1035.0, 1725.0, 1860.0)  # top side split points (west to east)
-YARD_Y = 1106.0  # where the yard turns leave the right and join the left outer lane
-SIDE_Y = (580.0, 955.0, YARD_Y, 1645.0, 1840.0)  # left / right side split points
-HA, HD = 1600.0, 580.0  # school zone ends on the bottom lane
-# Unloading yard: boxes on the island centre line, entered from the east.
-YY = 1742.5  # box centre line
-BOX_X = (1666.0, 1266.0, 924.0, 774.0)  # align 400 | unloader 342 | leave 150
-YARD_R = ROUT - BOX_X[0]  # 636.5, one arc from the outer lane into the box
+TOP_X = (580.0, 875.0, 1565.0, 1860.0)  # top side split points (west to east)
+SIDE_Y = (580.0, 962.5, 1307.5, 1652.5, 1840.0)  # left / right side split points
+HA, HD = 1000.0, 580.0  # school zone ends at HA; the bottom lane forks at HD
+DEPOT_X, DEPOT_R = 780.0, 150.0  # depot aisle centre, lane-centre turn radius
+DEPOT_Y = (1937.5, 1747.5)  # aisle: from the gate turns up to the bays' middle
 
 
 def add_loop(reg: Registry) -> None:
     _sides(reg)
     _corners(reg)
     _bottom(reg)
-    _yard(reg)
+    _depot(reg)
 
 
 def _sides(reg: Registry) -> None:
@@ -96,38 +95,24 @@ def _corners(reg: Registry) -> None:
 
 
 def _bottom(reg: Registry) -> None:
-    reg.add(
-        'bottom_a', 'loop_bottom', line((2055.0, BOT), (1860.0, BOT)), ('bottom_b',)
-    )
-    reg.add(
-        'bottom_b',
-        'loop_bottom',
-        line((1860.0, BOT), (HA, BOT)),
-        ('bottom_c',),
-        zone=SCHOOL_30,
-    )
-    reg.add(
-        'bottom_c',
-        'loop_bottom',
-        line((HA, BOT), (HD, BOT)),
-        ('bottom_d', 'bl_in'),
-        zone=SCHOOL_30,
-    )
-    reg.add('bottom_d', 'loop_bottom', line((HD, BOT), (385.0, BOT)), ('bl_out',))
-
-
-def _yard(reg: Registry) -> None:
-    """Cargo only: right outer lane -> align -> unloader -> leave -> left outer lane."""
-    reg.lanelets['right_out_b'].successors.append('yard_in')
-    x0, x1, x2, x3 = BOX_X
+    gate_in, gate_out = DEPOT_X + DEPOT_R, DEPOT_X - DEPOT_R  # 930, 630
     parts = (
-        ('yard_in', arc((x0, YARD_Y), YARD_R, 0, 90), 'split'),
-        ('yard_align', line((x0, YY), (x1, YY)), 'lane'),
-        ('yard_dock', line((x1, YY), (x2, YY)), 'lane'),
-        ('yard_leave', line((x2, YY), (x3, YY)), 'lane'),
-        ('yard_out', arc((x3, YARD_Y), YARD_R, 90, 180), 'merge'),
+        # id, from x, to x, successors, zone
+        ('bottom_a', 2055.0, 1860.0, ('bottom_b',), CITY_50),
+        ('bottom_b', 1860.0, HA, ('bottom_c',), SCHOOL_30),
+        ('bottom_c', HA, gate_in, ('bottom_e', 'depot_in'), CITY_50),
+        ('bottom_e', gate_in, gate_out, ('bottom_f',), CITY_50),
+        ('bottom_f', gate_out, HD, ('bottom_d', 'bl_in'), CITY_50),
+        ('bottom_d', HD, 385.0, ('bl_out',), CITY_50),
     )
-    for (lane_id, piece, move), nxt in zip(
-        parts, [*(p[0] for p in parts[1:]), 'left_out_c'], strict=True
-    ):
-        reg.add(lane_id, 'yard', piece, (nxt,), move, SCHOOL_30, CARGO)
+    for lane_id, x0, x1, nxt, zone in parts:
+        reg.add(lane_id, 'loop_bottom', line((x0, BOT), (x1, BOT)), nxt, zone=zone)
+
+
+def _depot(reg: Registry) -> None:
+    """Bottom lane -> aisle (north) -> turn on the spot -> aisle (south) -> lane."""
+    x, r, (y0, y1) = DEPOT_X, DEPOT_R, DEPOT_Y
+    reg.add('depot_in', 'depot', arc((x + r, y0), r, 90, 180), ('depot_aisle',))
+    reg.add('depot_aisle', 'depot', line((x, y0), (x, y1)), ('depot_exit',))
+    reg.add('depot_exit', 'depot', line((x, y1), (x, y0)), ('depot_out',))
+    reg.add('depot_out', 'depot', arc((x - r, y0), r, 0, 90), ('bottom_f',))

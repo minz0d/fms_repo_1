@@ -57,7 +57,6 @@ from pinky_wall_parking_maneuver.self_filter import (
     SelfFilter,  # 안전 정지 (자기 몸 제외)
 )
 from pinky_wall_parking_maneuver.slot_goal import GoalInbox  # 탐색이 넘긴 칸 정보
-from pinky_wall_parking_maneuver.slot_lines import line_intrusion  # 칸 선 침범 깊이
 from pinky_wall_parking_maneuver.slot_parallel import (
     Slot,  # 칸
     SlotParams,  # 칸 파라미터
@@ -65,14 +64,18 @@ from pinky_wall_parking_maneuver.slot_parallel import (
 
 
 class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
-    def __init__(self):
-        super().__init__('slot_parallel')
+    def __init__(self, name='slot_parallel'):  # 이름 = 토픽 앞 (perp_park_node 도 씀)
+        super().__init__(name)
         self.cp, self.sp0, self.op = (
             declare(self, CarParams),
             declare(self, SlotParams),
             ObsParams(),
         )
-        self.sp, self.goal_t, self.inbox = self.sp0, None, GoalInbox(self, self.on_goal)
+        self.sp, self.goal_t, self.inbox = (
+            self.sp0,
+            None,
+            GoalInbox(self, self.on_goal, name),
+        )
         self.p = p = {
             n: self.declare_parameter(n, v).value
             for n, v in (
@@ -114,16 +117,16 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
         self.buf = Buffer()  # tf (라이다 장착 자세)
         self.tfl = TransformListener(self.buf, self)
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.state_pub = self.create_publisher(String, 'slot_parallel/state', 10)
-        self.path_pub = self.create_publisher(Path, 'slot_parallel/path', 10)
+        self.state_pub = self.create_publisher(String, f'{name}/state', 10)
+        self.path_pub = self.create_publisher(Path, f'{name}/path', 10)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
         self.create_subscription(
             LaserScan, 'scan', self.on_scan, qos_profile_sensor_data
         )
-        self.create_service(Trigger, 'slot_parallel/start', self.on_start)
+        self.create_service(Trigger, f'{name}/start', self.on_start)
         self.create_timer(0.05, self.on_timer)  # 20 Hz
         self.get_logger().info(
-            f'slot_parallel ready: style {self.sp.style}, entry {self.sp.entry_gear}, '
+            f'{name} ready: style {self.sp.style}, entry {self.sp.entry_gear}, '
             f'keep_lines {self.sp.keep_lines}, laser yaw '
             f'{p["laser_yaw_offset_deg"]} deg'
         )
@@ -152,6 +155,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                     length=length,
                     width=width,
                     open_ends=box.ends.get(self.goal_t, ()),
+                    unseen_ends=box.unseen.get(self.goal_t, ()),
                 )
             self.set_phase('PLAN')
             # 물체 격자
@@ -182,9 +186,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                 ) if kind == 'wait' else self.set_phase(self.phase)
             if kind == 'wait':  # 자기 부품이 라이다를 가림 -> 풀릴 때까지 정지
                 return self.cmd_pub.publish(Twist())
-            self.intr = max(
-                self.intr, line_intrusion(self.odom, self.slot, self.sp, self.op)
-            )
+            self.intr = max(self.intr, self.intrusion())  # 칸 선 침범 (m)
             self.cmd_pub.publish(twist(*self.follow.step(self.odom)))
             if self.follow.done:
                 self.finish_drive()

@@ -7,8 +7,8 @@
      포함:
      장면 = 지도 파일의 scene, 칸 길이·폭 = 지도 나눔 선 간격·차선~연석 거리, 탐색 거리 한도 (max_dist) = lead_max + 줄
      길이, 평가 정답 칸 = slot 인자 (지도 칸 이름) 의 중심, 칸 방향 = 진행 방향
-  2. lot_drive_node: 지도 길로 차선 바꿈 -> /slot_search/start -> 주차 끝까지 상태 관리, 판단 기록
-     (lot_drive/debug)
+  2. lot_drive_node: 지도 길로 차선 바꿈 -> /slot_search/start -> 주차 끝까지 (칸이 다 차면 U 턴 -> 출구)
+     상태 관리, 판단 기록 (lot_drive/debug). 스캔·라이다 값은 탐색 노드와 같음 (lidar_model)
 - 출발: 지도 start (장면 start). seed 가 있으면 출발을 x, y 각 ±jitter_xy m, 방향 ±jitter_deg deg 안에서
   고르게 흔듦 (같은 seed = 같은 출발). 로봇 (lot_drive) 은 흔든 값을 모르고 지도 start 에 있다고 봄 = 손으로 놓는 실물과 같음
 인자: map (sim config 의 지도 파일 이름, 기본 lot_v28_map.yaml), park_type (parallel), row (PAR),
@@ -25,9 +25,7 @@
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import importlib.util  # 시뮬 launch 의 주행 모델 표
-import math  # 각도
 import os  # 경로 결합
-import random  # 출발 흔들기
 
 # --- ROS 2 launch ------------------------------------------------------------------
 from ament_index_python.packages import get_package_share_directory  # 패키지 설치 경로
@@ -44,16 +42,12 @@ from launch.substitutions import LaunchConfiguration  # 인자 값 읽기
 from launch_ros.actions import Node  # 노드 실행
 
 # --- 이 패키지 ---------------------------------------------------------------------
-from pinky_wall_parking_maneuver.lot_map import (
-    load_lot,  # 지도
-    open_ends,  # 이웃 칸 없는 끝 (평가 정답)
-    search_span,  # 탐색 거리 한도
-    side,  # 칸 쪽
-    slot_center,  # 평가 정답 칸
-    slot_size,  # 칸 크기
-    travel,  # 진행 방향
+from pinky_wall_parking_maneuver.lot_map import load_lot  # 지도
+from pinky_wall_parking_maneuver.lot_sim_args import (
+    jitter,  # 출발 흔들기
+    par_case,  # 평행 줄 인자
+    perp_case,  # 직각 줄 인자 (3a)
 )
-from pinky_wall_parking_maneuver.slot_goal import bits_of  # 칸 끝 -> 비트
 
 OWN = [
     ('map', 'lot_v28_map.yaml'),
@@ -106,63 +100,38 @@ def setup(context):
         get_package_share_directory('pinky_wall_parking_sim'), 'config', arg['map']
     )
     lot = load_lot(path)
-    row = lot.rows[arg['row']]
-    x, y, yaw = lot.start
-    if side(row, travel(row, yaw)) != 1:  # slot_parallel_sim 은 오른쪽 칸 고정
-        raise ValueError(
-            f'row {row.name}: slots on the left are not supported yet (stage 3)'
-        )
-    length, width = slot_size(row, travel(row, yaw))
-    name = arg['slot'] or row.slots[0]  # 평가 정답 칸
-    sx, sy, syaw = slot_center(row, yaw, name)
-    lead = float(arg['lead_max'])
-    jx = jy = ja = 0.0
-    if arg['seed']:  # 같은 seed = 같은 출발
-        rng = random.Random(int(arg['seed']))
-        dxy = float(arg['jitter_xy'])
-        dyaw = float(arg['jitter_deg'])
-        jx = rng.uniform(-dxy, dxy)
-        jy = rng.uniform(-dxy, dxy)
-        ja = rng.uniform(-dyaw, dyaw)
+    jit = jitter(arg)  # 출발 흔들기 (seed)
+    case = perp_case if arg['row'] in lot.perp else par_case  # 직각 (3a) / 평행
+    extra, text = case(lot, arg, jit)
     print(
-        f'[lot_sim] map {arg["map"]} row {row.name} slots {row.slots} '
-        f'({length:.3f} x {width:.3f}), truth '
-        f'{name} ({sx:.3f}, {sy:.3f}) open ends {open_ends(row, name)}, seed '
-        f'{arg["seed"] or "-"} start offset '
-        f'({jx * 1000:+.1f}, {jy * 1000:+.1f}) mm {ja:+.2f} deg'
+        f'[lot_sim] map {arg["map"]} {text}, seed {arg["seed"] or "-"} start offset '
+        f'({jit[0] * 1000:+.1f}, {jit[1] * 1000:+.1f}) mm {jit[2]:+.2f} deg'
     )
     path_sim, mod = sim_launch()
-    model = (
-        arg['drive_model'] or dict(mod.SIM_ARGS)['drive_model']
-    )  # 비우면 시뮬 launch 기본
+    model = arg['drive_model'] or dict(mod.SIM_ARGS)['drive_model']  # 비우면 기본
+    lidar = arg['lidar_model'] or dict(mod.SIM_ARGS)['lidar_model']
+    scan, yaw_off, near = mod.LIDARS[lidar]  # 지도 길 앞 감시 (탐색 노드와 같은 스캔)
     sim = {
         **{n: arg[n] for n in PASS if arg[n]},
         'scene': lot.scene,
-        'search': 'true',
         'eval': 'true',
-        'slot_length': f'{length:.4f}',
-        'slot_width': f'{width:.4f}',
-        'slot_x': f'{sx:.4f}',
-        'slot_y': f'{sy:.4f}',
-        'slot_yaw': f'{math.degrees(syaw):.3f}',
-        'slot_open_ends': str(bits_of(open_ends(row, name))),
-        'max_dist': f'{search_span(row, yaw, lead):.4f}',
-        'start_x': f'{x + jx:.4f}',
-        'start_y': f'{y + jy:.4f}',
-        'start_yaw': f'{math.degrees(yaw) + ja:.3f}',
+        **extra,
     }
     drive = Node(
         package='pinky_wall_parking_maneuver',
         executable='lot_drive_node',
         name='lot_drive',
         output='screen',
-        remappings=[('cmd_vel', mod.DRIVES[model])],
+        remappings=[('cmd_vel', mod.DRIVES[model]), ('scan', scan)],
         parameters=[
             {
                 'use_sim_time': True,
                 'map_file': path,
                 'park_type': arg['park_type'],
-                'lead_max': lead,
+                'lead_max': float(arg['lead_max']),
+                'slot': arg['slot'],  # 줄 이름 (N) 은 ROS 파라미터 YAML 에서 bool
+                'laser_yaw_offset_deg': yaw_off,
+                'near_correction': near,
             }
         ],
     )

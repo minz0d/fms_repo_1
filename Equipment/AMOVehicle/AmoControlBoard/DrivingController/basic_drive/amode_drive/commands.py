@@ -6,6 +6,7 @@
     {"cmd": "resume"}
     {"cmd": "close", "lanes": ["top_in_b"]}   avoid closed lanes from here on
     {"cmd": "cancel"}
+    {"cmd": "change", "side": "left"}   vision mode: to that lane when it is free
 
 Main Control sends these; a person can send them with `ros2 topic pub`.
 """
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 
 from amode_drive.scenarios import SCENARIOS
 
-COMMANDS = frozenset({'start', 'stop', 'resume', 'close', 'cancel'})
+COMMANDS = frozenset({'start', 'stop', 'resume', 'close', 'cancel', 'change'})
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +27,7 @@ class MissionCommand:
     stops: tuple[tuple[str, float], ...] = ()
     lanes: frozenset[str] = frozenset()
     name: str = ''
+    side: str = ''
 
 
 def parse(text: str, lanes: frozenset[str] | None = None) -> MissionCommand:
@@ -42,6 +44,10 @@ def parse(text: str, lanes: frozenset[str] | None = None) -> MissionCommand:
         if lanes is not None and closed - lanes:
             raise ValueError(f'unknown lanes {sorted(closed - lanes)}')
         return MissionCommand(cmd, lanes=closed)
+    if cmd == 'change':
+        if doc.get('side') not in ('left', 'right'):
+            raise ValueError('change needs "side": "left" or "right"')
+        return MissionCommand(cmd, side=doc['side'])
     if cmd != 'start':
         return MissionCommand(cmd)
     if 'scenario' in doc:

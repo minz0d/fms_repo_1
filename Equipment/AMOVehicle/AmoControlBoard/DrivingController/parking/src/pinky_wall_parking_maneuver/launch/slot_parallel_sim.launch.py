@@ -39,6 +39,7 @@ from pinky_wall_parking_maneuver.sim_launch_args import (
     LIDARS,
     NODE_ARGS,
     SIM_ARGS,
+    node_params,  # 주차 노드 파라미터
 )
 
 
@@ -75,22 +76,9 @@ def setup(context):
         cfg = LaunchConfiguration('physics_config').perform(context)
         sim_args.update(camera='true', physics_config=cfg or 'mujoco_real_camera.yaml')
     slot_yaw = float(arg['slot_yaw'] or 0.0)  # 칸 방향 (장면 좌표 deg)
-    params = {
-        'use_sim_time': True,
-        'slot_x': sx,
-        'slot_y': sy,
-        'slot_yaw_deg': slot_yaw - math.degrees(yaw),
-        'slot_side': 1,
-        'slot_open_ends': int(arg['slot_open_ends'] or 0),  # 평가 정답 (slot_goal 비트)
-        'length': float(arg['slot_length']),
-        'style': arg['style'],
-        'entry_gear': int(arg['entry_gear']),
-        'keep_lines': arg['keep_lines'].lower() == 'true',
-        'laser_yaw_offset_deg': yaw_off,
-        'near_correction': near,
-        **({'tol_x': float(arg['tol_x'])} if arg['tol_x'] else {}),
-        **({'line_margin': float(arg['line_margin'])} if arg['line_margin'] else {}),
-    }  # 비우면 SlotParams 기본
+    params = node_params(
+        arg, sx, sy, slot_yaw - math.degrees(yaw), yaw_off, near
+    )  # 주차 노드·평가기 (비운 값은 SlotParams 기본)
     ev = (
         [
             Node(
@@ -176,8 +164,8 @@ def setup(context):
         ),
         Node(
             package='pinky_wall_parking_maneuver',
-            executable='slot_parallel_node',
-            name='slot_parallel',
+            executable=f'{arg["park_node"]}_node',  # slot_parallel / perp_park
+            name=arg['park_node'],
             output='screen',
             parameters=[params],
             remappings=remaps,

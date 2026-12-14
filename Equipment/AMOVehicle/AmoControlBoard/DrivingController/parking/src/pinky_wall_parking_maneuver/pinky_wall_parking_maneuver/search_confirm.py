@@ -14,7 +14,7 @@ import numpy as np  # 평균
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.fusion_params import pick_along  # n 번째 빈 칸
-from pinky_wall_parking_maneuver.row_end import open_ends  # 이웃 칸 없는 끝
+from pinky_wall_parking_maneuver.row_end import end_states  # 칸 끝 이웃 상태
 from pinky_wall_parking_maneuver.search_params import skip_text
 
 
@@ -81,9 +81,12 @@ class SearchConfirm:
         return (cx, cy, yaw), size, self.track.pucks(), occ  # 모양 무관 물체 격자
 
     def ends(self, pose, length):
-        """Return the ends of the slot (pose, length) with no neighbor slot, judged on
-        the last image's lines (row_end.open_ends).
+        """Return (open, unseen): the ends of the slot (pose, length) with no neighbor
+        slot and those not seen enough, judged on the last image's lines (end_states).
         """
         if self.robot is None:
-            return ()
-        return open_ends(self.lines, self.robot, self.fp, self.map, pose, length)
+            return (), (-1, 1)
+        st = end_states(self.lines, self.robot, self.fp, self.map, pose, length)
+        return tuple(
+            tuple(k for k, s in st.items() if s == want) for want in ('open', 'unseen')
+        )

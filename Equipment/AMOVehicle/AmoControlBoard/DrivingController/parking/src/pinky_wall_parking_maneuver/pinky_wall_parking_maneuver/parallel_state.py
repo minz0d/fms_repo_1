@@ -26,7 +26,8 @@ class ParallelState:
             )
         self.phase = phase
         self.state_pub.publish(String(data=phase))
-        self.get_logger().info(f'slot parallel {phase}')
+        name = self.get_name().replace('_', ' ')  # slot parallel / perp park
+        self.get_logger().info(f'{name} {phase}')
 
     def stop(self, reason):
         self.halt(), self.set_phase(reason)

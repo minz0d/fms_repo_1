@@ -37,6 +37,7 @@ class Feature:
     radius_m: float | None = None
     ref: str | None = None  # Stop line for a signal, lanelet for a place.
     phases: tuple[str, ...] = ()  # Signal: controller phases for green, yellow.
+    name: str = ''  # Display name of a place (e.g. the building at a stop).
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +96,7 @@ def parse(doc: dict) -> RoadMap:
                 _pts(f.get('polygon') or f.get('points')),
                 f.get('radius_m'),
                 f.get('stop_line') or f.get('lanelet'),
+                name=f.get('name') or '',
             )
             for f in doc.get(key, ())
         )

@@ -108,6 +108,16 @@ class Polyline:
         return worst
 
 
+def offset(pts: Sequence[Point], d: float) -> list[Point]:
+    """Polyline shifted d to the left of its direction (right if negative)."""
+    out = []
+    for i, p in enumerate(pts):
+        a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+        n = math.dist(a, b) or 1.0
+        out.append((p[0] - (b[1] - a[1]) / n * d, p[1] + (b[0] - a[0]) / n * d))
+    return out
+
+
 def crossing(path: Polyline, a: Point, b: Point) -> list[float]:
     """Distances along the path where it crosses the segment a-b."""
     out = []

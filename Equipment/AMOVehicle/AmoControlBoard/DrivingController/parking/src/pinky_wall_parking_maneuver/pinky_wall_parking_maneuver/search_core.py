@@ -82,6 +82,7 @@ class SearchCore(SearchConfirm):
         self.raw = []
         self.lines = []
         self.robot = None  # 마지막 영상의 로봇 자세
+        self.row_done = False  # 줄 끝 (end 가 줄 끝일 때만 True, 차선 놓침은 False)
         self.boxes = []
         self.occ = []
         self.cands = []
@@ -184,4 +185,5 @@ class SearchCore(SearchConfirm):
         self.end = self.streak.update(
             row_end(lines, odom, self.fp, self.map) if ref else None
         )
+        self.row_done = self.end is not None  # 빈 칸 없이 줄 끝 (탐색 END)
         return done

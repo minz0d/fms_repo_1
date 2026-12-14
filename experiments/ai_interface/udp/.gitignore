@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.env
+.venv/
+*.log
+live.jpg
+live.jpg.tmp
+/models/v2-best-epoch-010.pt
+/models/yolov8s-best.pt
+/vision/driving_perception/calibration/*.yaml

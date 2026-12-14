@@ -46,18 +46,20 @@ def parse_log(text):
     """Return the run summary (dict) read from a slot_parallel_real launch log."""
     cruise = times(text, 'slot search CRUISE')
     t0 = cruise[0] if cruise else None
-    s_end = times(text, 'slot search DONE') + times(text, 'slot search FAIL')
+    s_end = sum((times(text, f'slot search {k}') for k in ('DONE', 'FAIL', 'END')), [])
     p_end = times(text, 'slot parallel DONE') + times(text, 'slot parallel FAIL')
     if times(text, 'slot parallel DONE'):
         result = 'DONE'
     elif p_end or times(text, 'slot search FAIL'):
         result = 'FAIL'
+    elif times(text, 'slot search END'):
+        result = 'END'  # 빈 칸 없이 줄 끝 / max_dist
     elif times(text, 'slot search DONE'):
         result = 'SEARCH_DONE'  # search_only 또는 주차 중 끊김
     else:
         result = 'ABORT'  # 탐색 중 끊김 (Ctrl+C 등)
     reason = ''
-    if result == 'FAIL':
+    if result in ('FAIL', 'END'):
         reason = (
             'row_end'
             if 'row end:' in text

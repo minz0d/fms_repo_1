@@ -2,7 +2,7 @@
 # tools/sim/run_cases.sh - 시뮬 탐색 + 주차를 조건 목록 (cases/<묶음>.sh) 대로 돌리고 결과 표 만들기
 #
 # 역할: 조건마다 화면 없이 launch -> /slot_search/start 가 보이면 START_WAIT 초 뒤 호출
-#       -> "EVAL DONE|STOP|FAIL" 또는 "slot search FAIL" 줄, 아니면 시간 제한 -> 종료 (로그 $OUT/<이름>_<회>.log)
+#       -> "EVAL DONE|STOP|FAIL" 또는 "slot search FAIL|END" 줄, 아니면 시간 제한 -> 종료 (로그 $OUT/<이름>_<회>.log)
 #       시작 전 남은 시뮬 프로세스가 있으면 멈춤. 매 실행 뒤 평가용 이웃 tf (parked_<i>) 를 지움
 #       (남으면 다음 실행 평가기가 없는 핑키를 이웃으로 봄, 12-04 확인)
 # 시간 제한: 시뮬 시간 LIMIT_SIM 초 -> 벽시계 LIMIT_SIM / RTF 초 (1 배속에서 후진이 끊기던 문제, 12-04)
@@ -31,7 +31,8 @@ source install/setup.bash
 set -u                                                   # ROS setup 파일은 set -u 에서 실패 -> source 뒤에 켬
 
 LAUNCH=slot_parallel_sim.launch.py START_SRV=/slot_search/start SEED=0 BAG_TOPICS=""
-END_PAT="EVAL (DONE|STOP|FAIL)|slot search FAIL"
+END_PAT="EVAL (DONE|STOP|FAIL)|slot search (FAIL|END)"
+STATE_PAT="(lot drive|slot search|slot parallel|perp park)"  # 진행 줄에 보일 상태
 source "$HERE/cases/$SET.sh"                             # COMMON, CASES, REPEAT_DEFAULT (+ 위 값 바꾸기)
 RTF=${RTF:-2}
 EXTRA=${EXTRA:-}
@@ -101,7 +102,9 @@ if [[ " $* " != *" --table "* ]]; then
       timeout 10 ros2 service call "$START_SRV" std_srvs/srv/Trigger < /dev/null > /dev/null 2>&1
       for s in $(seq 1 "$LIMIT"); do
         grep -qE "$END_PAT" "$log" && break
-        if [ $((s % 30)) = 0 ]; then echo "  ... $s s: $(grep -oE "(lot drive|slot search|slot parallel) [A-Z_]+" "$log" | tail -1)"; fi
+        if [ $((s % 30)) = 0 ]; then
+          echo "  ... $s s: $(grep -oE "$STATE_PAT [A-Z_]+" "$log" | tail -1)"
+        fi
         sleep 1
       done
       grep -qE "$END_PAT" "$log" || echo "  !! 시간 제한 ($LIMIT s) 으로 종료"

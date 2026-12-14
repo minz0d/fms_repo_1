@@ -17,8 +17,8 @@
           영상·스캔은 찍힌 시각 (header stamp) 의 odom (기록 약 20 s 보간): 영상이 늦게 오면 구분선이 지도에서 흩어짐
         - 스캔 -> SearchCore.scan (guard_gap 안에 물체면 바로 정지 + FAIL), 영상 -> SearchCore.image
           (확정이면 STOP)
-      STOP: 정지, settle 초 (기본 0 = 바로) 뒤 confirm_k 개 평균을 goal 로 -> DONE. 줄 끝 / 차선 놓침 /
-            max_dist 면 정지 + FAIL
+      STOP: 정지, settle 초 (기본 0 = 바로) 뒤 confirm_k 개 평균을 goal 로 -> DONE. 줄 끝 / max_dist 면
+            정지 + END (빈 칸 없음), 차선 놓침이면 정지 + FAIL
       파라미터: 노드 것 (NODE) + 탐색 판단 (search_core.DEFAULTS: need, confirm_k, pick, guard_gap,
                 lane_lost 등).
       slot_side 는 주차 노드와 같아야 함. slot_length / slot_width = 표준 칸 길이·폭 (선 가운데 간격, 기본 =
@@ -156,11 +156,11 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
         response.success, response.message = True, 'started'
         return response
 
-    def fail(self, reason):
+    def fail(self, reason, phase='FAIL'):
         self.cmd, self.core.end = (0.0, 0.0), reason  # 바로 멈춤
         self.cmd_pub.publish(twist(0.0, 0.0))
         self.get_logger().info(reason)
-        self.set_phase('FAIL')
+        self.set_phase(phase)
 
     def on_timer(self):
         if self.phase == 'CRUISE':
@@ -171,7 +171,8 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
             if self.core.end or far:  # 줄 끝 / 차선 놓침 / 너무 멀리 감
                 return self.fail(
                     self.core.end
-                    or f'max_dist {self.p["max_dist"]} m: no slot confirmed'
+                    or f'max_dist {self.p["max_dist"]} m: no slot confirmed',
+                    'END' if self.core.row_done or far else 'FAIL',  # 빈 칸 없음
                 )
             w = self.core.keep.turn(
                 relative(self.start, self.odom)

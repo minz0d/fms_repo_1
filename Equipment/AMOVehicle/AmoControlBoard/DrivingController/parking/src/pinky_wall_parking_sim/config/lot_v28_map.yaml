@@ -1,8 +1,16 @@
 # lot_v28_map.yaml - 주차장 v28 지도 (lot_map.load_lot). 줄마다 장면 선 이름만 적음: 좌표 숫자는 scene 파일 하나에만 있음
 # rows: 줄 이름 -> kind (parallel | perp), lane (차선 쪽 선), curb (반대쪽 선), dividers (나눔 선 이름 앞부분),
-#       slots (칸 이름, 입구에서 들어오는 진행 순서). 지금 (1 단계) 은 평행 줄만. 직각 줄 (N, M, P) 은 3 단계에서 추가
+#       slots (칸 이름, 입구에서 들어오는 진행 순서).
+#       직각 줄 (kind perp, lot_perp): dividers, drive (줄 앞 차로를 달리는 화살표 선), slots (진행 순서, '-' = 기둥 틈)
 # entry: 입구 화살표 선. 출발 자세 = 화살표 꼬리, 방향 = 화살표 방향 (입구 길 가운데, 장면 start 대신)
+# uturn: 줄이 다 찼을 때 따라갈 U 턴 화살표 선 (순서대로, 각 선 위 전진으로 닿는 가장 가까운 점),
+# exit: 출구 화살표 선 (머리에서 멈춤 = EXITED)
 scene: scene_lot_v28.yaml
 entry: arrow_entry
 rows:
   PAR: {kind: parallel, lane: lane, curb: curb, dividers: par_div_, slots: [A, B, C]}
+  N: {kind: perp, dividers: N_div_, drive: arrow_entry, slots: [N7, N6, N5, '-', N4, N3, N2, N1]}
+  M: {kind: perp, dividers: M_div_, drive: arrow_exit, slots: [M1, M2, M3, M4, '-', M5, M6, M7]}
+  P: {kind: perp, dividers: P_div_, drive: arrow_exit, slots: [P1, P2, P3, P4, '-', P5, P6, P7]}
+uturn: [arrow_uturn_in_b, arrow_uturn_out_b]
+exit: arrow_exit

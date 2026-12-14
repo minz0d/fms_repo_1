@@ -2,106 +2,37 @@
 
 주차장 주행 순서 (상태 기계) 계산
 
-역할: 입구에서 출발해 주차까지 무엇을 언제 할지 정한다 (lot_drive_node 가 ROS 입출력). ROS 미사용.
-      상태 이름·전이는 board/lot_v23_diagrams/lot_drive_fsm.yaml 표와 같음. 지금 (1 단계) 은 평행 주차 길만:
+역할: 입구에서 출발해 주차 또는 출구까지 무엇을 언제 할지 정한다 (lot_drive_node 가 ROS 입출력). ROS 미사용.
+      상태 이름·전이는 board/lot_v23_diagrams/lot_drive_fsm.yaml 표와 같음. 지금 (2 단계) 은 평행 주차 길:
       IDLE -> ENTER (입구 차로에서 평행 주차 차로로 차선 바꿈, 지도 길) -> PAR_SEARCH (slot_search 가 칸 찾기)
-      -> PAR_PARK (slot_parallel 이 주차) -> PARKED. 칸이 다 차면 (줄 끝) PAR_FULL 에서 멈춤 (U 턴은 2
-      단계). 어디서든 자식 노드 실패 = FAIL
-방법: docs/lot_drive.md 참고.
+      -> PAR_PARK (slot_parallel 이 주차) -> PARKED. 칸이 다 차면 (탐색 END) -> UTURN (U 턴 화살표를
+      차례로 따라감) -> TO_EXIT (출구 화살표 머리까지) -> EXITED. 지도에 U 턴·출구가 없으면 PAR_FULL
+      에서 멈춤.
+      직각 (park_type front / rear, 3a) = IDLE -> PERP_PARK (perp_park 이 지도 정답 칸에 주차) ->
+      PARKED.
+      어디서든 자식 노드 실패 = FAIL. 지도 길 (ENTER, UTURN, TO_EXIT) 은 이 노드가 달리고, 앞에 물체가
+      있다고 노드가 알리면 (blocked) 멈췄다가 비켜지면 다시 감
+방법: docs/lot_drive.md, 길 계산은 lot_route.
 실행: 라이브러리 (lot_drive_node, test_lot_drive)
 """
 
-# --- 외부 라이브러리 ---------------------------------------------------------------
-import numpy as np  # lead 후보
-
 # --- 이 패키지 ---------------------------------------------------------------------
-from pinky_wall_parking_maneuver.car_path import (
-    CarParams,  # 회전 반경, 점 간격
-    PathFollower,  # 경로 추종
-    plan,  # Reeds-Shepp 경로
+from pinky_wall_parking_maneuver.lot_base import (
+    DRIVES,  # 지도 길 상태
+    LotBase,  # 좌표, 기록, 구간 시작
+    rnd,  # 기록용 반올림
 )
-from pinky_wall_parking_maneuver.lane_keep import LaneKeep  # 탐색 목표 옆 거리
-from pinky_wall_parking_maneuver.lot_map import (
-    search_start,  # 탐색 시작 자세
-    stations,  # 나눔 선 위치
-    travel,  # 진행 방향
-)
-from pinky_wall_parking_maneuver.pose_math import (
-    compose,  # 자세 곱
-    relative,  # 상대 자세
+from pinky_wall_parking_maneuver.lot_route import (
+    exit_goal,  # 출구 자세
+    forward,  # 전진만 경로
+    join_line,  # 화살표 선 올라타기
+    lane_change,  # 평행 주차 차로로
+    legs,  # U 턴 화살표 순서
 )
 
-PARK_TYPES = ('parallel',)  # 1 단계 (front, rear 는 3 단계)
-END_REASONS = ('row end', 'max_dist')  # 탐색 FAIL 중 "칸 없음" (row_end, 노드 글)
 
-
-def rnd(v, k=4):
-    return round(float(v), k)
-
-
-class LotDrive:
-    """Parking-lot drive sequence. lot = lot_map.Lot, park_type, lead_max (m), cp =
-    CarParams.
-    """
-
-    def __init__(self, lot, park_type, lead_max, cp=None):
-        if park_type not in PARK_TYPES:
-            raise ValueError(f'park_type must be one of {PARK_TYPES}: {park_type}')
-        self.lot, self.park_type, self.lead_max = lot, park_type, lead_max
-        self.cp = cp or CarParams()
-        self.offset = LaneKeep(0.0, 0.0).offset  # 탐색이 맞추는 선 옆 거리 (같은 값)
-        self.state, self.odom0, self.follow = 'IDLE', None, None
-        # 기록·서비스 호출 (노드가 꺼냄)
-        self.t = 0.0
-        self.pose = None
-        self.records = []
-        self.calls = []
-
-    # --- 좌표 ---------------------------------------------------------------------
-    def to_map(self, odom):
-        """Map pose of the robot: map start composed with the odom change since
-        begin().
-        """
-        return compose(self.lot.start, relative(self.odom0, odom))
-
-    def to_odom(self, pose):
-        """Odom pose of a map pose."""
-        return compose(self.odom0, relative(self.lot.start, pose))
-
-    # --- 기록 ---------------------------------------------------------------------
-    def go(self, state, event, **extra):
-        self.state = state
-        self.record(event, **extra)
-
-    def record(self, event, **extra):
-        p = self.pose or self.lot.start
-        self.records.append(
-            {
-                't': rnd(self.t, 3),
-                'event': event,
-                'state': self.state,
-                'park_type': self.park_type,
-                'pose': [rnd(p[0]), rnd(p[1]), rnd(p[2])],
-                **extra,
-            }
-        )
-
-    # --- 차선 바꿈 -----------------------------------------------------------------
-    def lane_change(self, row, odom):
-        """Return (gears, lead, goal map pose): the largest lead <= lead_max reachable
-        driving forward only.
-        """
-        pose = self.to_map(odom)
-        u = travel(row, pose[2])
-        ahead = stations(row, u)[0] - float(
-            u @ (np.array(pose[:2]) - row.lane[0])
-        )  # 첫 나눔 선까지 (차선 방향 m)
-        for lead in np.arange(min(self.lead_max, ahead), 0.0, -self.cp.step):
-            goal = search_start(row, pose[2], self.offset, lead)
-            gears = plan(odom, self.to_odom(goal), self.cp, final_dir=1)
-            if gears and all(d == 1 for _, d in gears):  # 후진 없이 (차로 주행)
-                return gears, float(lead), goal
-        return None, 0.0, None
+class LotDrive(LotBase):
+    """Parking-lot drive sequence (state machine inputs)."""
 
     # --- 입력 ---------------------------------------------------------------------
     def begin(self, odom, t):
@@ -112,56 +43,84 @@ class LotDrive:
             return False
         self.t, self.odom0 = t, odom
         self.pose = self.to_map(odom)
-        row = self.lot.rows['PAR']
         self.record(
             'start',
             decision={
                 'name': 'row',
-                'options': sorted(self.lot.rows),
-                'choice': 'PAR',
+                'options': sorted(self.lot.rows) + sorted(self.lot.perp),
+                'choice': self.row,
                 'rule': f'park_type {self.park_type}',
             },
         )
-        gears, lead, goal = self.lane_change(row, odom)
-        if gears is None:
-            self.go(
-                'FAIL',
-                'fail',
-                reason='lane change: no forward path to the parallel lane',
-            )
+        if self.park_type != 'parallel':  # 3a: 차로에서 출발, 정답 칸 (탐색은 3b)
+            self.calls.append('perp_park/start')
+            self.go('PERP_PARK', 'park_start', rule='3a: slot from the map (truth)')
             return True
-        self.follow = PathFollower(gears, self.cp)
-        self.go(
-            'ENTER',
-            'enter',
-            lead=rnd(lead),
-            goal=[rnd(v) for v in goal],
-            gears=len(gears),
-            length=rnd(
-                sum(np.hypot(*np.diff(g[:, :2], axis=0).T).sum() for g, _ in gears)
-            ),
+        gears, lead, goal = lane_change(
+            odom,
+            self.pose,
+            self.to_odom,
+            self.lot.rows['PAR'],
+            self.offset,
+            self.lead_max,
+            self.cp,
         )
+        self.drive('ENTER', 'enter', gears, goal or self.pose, lead=rnd(lead))
         return True
+
+    def block(self, text):
+        """Front guard from the node: text = object ahead (stop), None = clear."""
+        if self.state in DRIVES and bool(text) != bool(self.blocked):
+            self.record('guard_wait' if text else 'guard_clear', reason=text)
+        self.blocked = text
 
     def step(self, odom, t):
         """Return (v, w) for this control tick, or None when another node drives (or
         stopped).
         """
         self.t, self.pose = t, self.to_map(odom) if self.odom0 is not None else None
-        if self.state != 'ENTER':
+        if self.state not in DRIVES:
             return None
+        if self.blocked:  # 앞 물체: 멈춰 기다림
+            return 0.0, 0.0
         v, w = self.follow.step(odom)
-        if self.follow.done:
+        if not self.follow.done:
+            return v, w
+        if self.state == 'ENTER':
             self.calls.append('slot_search/start')  # 노드가 서비스 호출
             self.go('PAR_SEARCH', 'search_start')
-            return 0.0, 0.0
-        return v, w
+        elif self.route:  # 다음 U 턴 화살표
+            self.next_leg(odom)
+        elif self.state == 'UTURN':
+            self.drive(
+                'TO_EXIT',
+                'to_exit',
+                forward(odom, self.to_odom(exit_goal(self.lot.out)), self.cp),
+                exit_goal(self.lot.out),
+            )
+        else:
+            self.go('EXITED', 'exited', reason='row full')
+        return 0.0, 0.0
 
-    def on_search(self, rec):
-        """slot_search/debug record (dict): DONE -> PAR_PARK, FAIL -> PAR_FULL (no free
-        slot) or FAIL.
+    def next_leg(self, odom):
+        """Drive onto the next U-turn arrow line."""
+        line, toward = self.route.pop(0)
+        maps = (self.to_odom, self.to_map)
+        lanes = [r.lane for r in self.lot.rows.values()]  # 칸 줄 경계 (차체 안 넘음)
+        gears, goal = join_line(
+            odom, self.to_map(odom), maps, line, toward, self.cp, lanes
+        )
+        self.drive('UTURN', 'uturn_leg', gears, goal or self.pose, left=len(self.route))
+
+    def on_search(self, rec, odom=None):
+        """slot_search/debug record (dict): DONE -> PAR_PARK, END (no free slot) ->
+        UTURN (PAR_FULL if the map has no way out), FAIL -> FAIL.
         """
-        if self.state != 'PAR_SEARCH' or rec.get('event') not in ('DONE', 'FAIL'):
+        if self.state != 'PAR_SEARCH' or rec.get('event') not in (
+            'DONE',
+            'END',
+            'FAIL',
+        ):
             return
         if rec['event'] == 'DONE':
             return self.go(
@@ -176,25 +135,31 @@ class LotDrive:
                 },
             )
         reason = rec.get('end') or ''
-        if reason.startswith(END_REASONS):
-            return self.go(
-                'PAR_FULL',
-                'row_full',
-                reason=reason,
-                decision={
-                    'name': 'after_row',
-                    'options': ['uturn', 'stop'],
-                    'choice': 'stop',
-                    'rule': 'stage 1 (uturn = stage 2)',
-                },
-            )
-        self.go('FAIL', 'fail', reason=f'slot_search: {reason}')
+        if rec['event'] == 'FAIL':
+            return self.go('FAIL', 'fail', reason=f'slot_search: {reason}')
+        self.route, _ = legs(self.lot)
+        way = bool(self.route) and odom is not None
+        self.go(
+            'PAR_FULL',
+            'row_full',
+            reason=reason,
+            decision={
+                'name': 'after_row',
+                'options': ['uturn', 'stop'],
+                'choice': 'uturn' if way else 'stop',
+                'rule': 'row full -> map exit route' if way else 'no exit route',
+            },
+        )
+        if way:
+            self.next_leg(odom)
 
     def on_park(self, text):
-        """slot_parallel/state text: DONE -> PARKED, FAIL / STOP ... -> FAIL."""
-        if self.state != 'PAR_PARK':
+        """slot_parallel/state or perp_park/state text: DONE -> PARKED, FAIL / STOP ...
+        -> FAIL.
+        """
+        if self.state not in ('PAR_PARK', 'PERP_PARK'):
             return
         if text == 'DONE':
             self.go('PARKED', 'parked')
         elif text.startswith(('FAIL', 'STOP')):
-            self.go('FAIL', 'fail', reason=f'slot_parallel: {text}')
+            self.go('FAIL', 'fail', reason=f'{self.state}: {text}')

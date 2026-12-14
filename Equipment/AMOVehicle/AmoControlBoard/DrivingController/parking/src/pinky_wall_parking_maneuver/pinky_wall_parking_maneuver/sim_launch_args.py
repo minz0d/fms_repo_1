@@ -2,8 +2,9 @@
 
 시뮬 주차 launch 인자 표
 
-역할: slot_parallel_sim.launch.py (lot_sim 도 포함) 의 인자 기본값 (SIM_ARGS, NODE_ARGS) 과 라이다·구동
-      모델 짝 (LIDARS, DRIVES). (slot_parallel_sim.launch.py 에서 나눔, 파일 200 줄 규칙)
+역할: slot_parallel_sim.launch.py (lot_sim 도 포함) 의 인자 기본값 (SIM_ARGS, NODE_ARGS), 라이다·구동
+      모델 짝 (LIDARS, DRIVES), 주차 노드·평가기 파라미터 (node_params). (slot_parallel_sim.launch.py
+      에서 나눔, 파일 200 줄 규칙)
 """
 
 SIM_ARGS = [
@@ -53,4 +54,37 @@ NODE_ARGS = [
     ('size_free', 'false'),
     ('slot_yaw', ''),
     ('slot_open_ends', '0'),
+    ('park_node', 'slot_parallel'),  # slot_parallel / perp_park (직각, 3 단계)
+    ('slot_kind', 'parallel'),  # 평가기 칸 종류 (parallel / perp)
+    ('max_align', ''),  # 정렬 횟수 한도 (비우면 노드 기본)
 ]  # 노드 / 장면 인자
+
+
+def node_params(arg, sx, sy, yaw_deg, yaw_off, near):
+    """Return the parking node / evaluator parameters: slot (sx, sy, yaw_deg in the
+    start frame), launch arguments arg, lidar yaw offset and near correction.
+
+    width goes to the node only for perp slots (parallel keeps the SlotParams default,
+    the search sends the measured size).
+    """
+    perp = arg['slot_kind'] == 'perp'
+    return {
+        'use_sim_time': True,
+        'slot_x': sx,
+        'slot_y': sy,
+        'slot_yaw_deg': yaw_deg,
+        'slot_side': 1,
+        'slot_open_ends': int(arg['slot_open_ends'] or 0),  # 평가 정답 (slot_goal 비트)
+        'slot_kind': arg['slot_kind'],
+        'park_node': arg['park_node'],
+        'length': float(arg['slot_length']),
+        'style': arg['style'],
+        'entry_gear': int(arg['entry_gear']),
+        'keep_lines': arg['keep_lines'].lower() == 'true',
+        'laser_yaw_offset_deg': yaw_off,
+        'near_correction': near,
+        **({'width': float(arg['slot_width'])} if perp else {}),
+        **({'max_align': int(arg['max_align'])} if arg['max_align'] else {}),
+        **({'tol_x': float(arg['tol_x'])} if arg['tol_x'] else {}),
+        **({'line_margin': float(arg['line_margin'])} if arg['line_margin'] else {}),
+    }
