@@ -22,6 +22,13 @@ def _port(name: str, default: int) -> int:
     return port
 
 
+def _domains(text: str) -> tuple[int, ...]:
+    domains = tuple(int(d) for d in text.replace(' ', '').split(',') if d)
+    if any(not 0 <= d <= 232 for d in domains):
+        raise ValueError('AMO_ROS_DOMAINS must be ROS domain ids 0-232.')
+    return domains
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     host: str = '0.0.0.0'
@@ -38,6 +45,9 @@ class Settings:
     # Without a database: password of the in-memory admin@amo.local account.
     dev_password: str = field(default='', repr=False)
     sim_ride_every_s: float = 30.0
+    # ROS 2 domains to serve /amo/register in (Pinky 1-4 = 30-33). Empty: no ROS.
+    ros_domains: tuple[int, ...] = ()
+    vehicle_nos: tuple[str, ...] = ('PINKY-01', 'PINKY-02', 'PINKY-03', 'PINKY-04')
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -52,4 +62,12 @@ class Settings:
             simulation=os.environ.get('AMO_SIMULATION', '') == '1',
             dev_password=os.environ.get('AMO_DEV_PASSWORD', ''),
             sim_ride_every_s=float(os.environ.get('AMO_SIM_RIDE_EVERY_S', 30)),
+            ros_domains=_domains(os.environ.get('AMO_ROS_DOMAINS', '')),
+            vehicle_nos=tuple(
+                n.strip()
+                for n in os.environ.get(
+                    'AMO_VEHICLE_NOS', 'PINKY-01,PINKY-02,PINKY-03,PINKY-04'
+                ).split(',')
+                if n.strip()
+            ),
         )

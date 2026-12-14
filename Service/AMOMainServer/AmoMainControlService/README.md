@@ -63,6 +63,39 @@ AMO_SIMULATION=1 AMO_DEV_PASSWORD='<개발용 비밀번호>' uv run amo-main-con
 # FMS TCP 127.0.0.1:18087 에 admin@amo.local / <개발용 비밀번호> 로 로그인
 ```
 
+### ROS 2 차량 연결 (Stage 6)
+
+mock 차량 대신 ROS 2로 Pinky와 명령·보고를 주고받는다(IF-04/05, [Interface Specification v2](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/22511664)).
+도메인마다 rclpy 연결을 하나씩 열고(`adapters/ros/rclpy_bus.py`), 각 도메인에서 등록 서비스 `/amo/register`를 제공한다.
+차량이 등록한 도메인에 그 차량의 토픽 `/amo/vehicle_{id}/cmd|cmd_result|event|status`가 생긴다. 메시지 정의는 [interfaces/amo_msgs](../../../interfaces/amo_msgs/README.md)에 있다.
+
+| 규칙 | 내용 |
+| --- | --- |
+| 등록 | 차량이 `vehicle_no`와 자기 현재 상태를 보내면 `vehicle_id`와 새 `epoch`를 받는다. `AMO_VEHICLE_NOS`에 없는 차량은 `UNKNOWN_VEHICLE`로 거절 |
+| 첫 보고 전 명령 | 등록 직후 보낸 명령은 그 차량의 새 세대 보고가 처음 올 때까지 링크에 보관했다가 보낸다. 차량은 등록 응답을 받은 뒤에야 `cmd`를 구독하기 때문이다. 그래서 **차량은 등록 직후 status를 한 번 보내야 한다** |
+| 이전 세대 | 이전 `epoch`의 명령은 보내지 않고, 이전 `epoch`의 보고는 `STALE_EPOCH`로 기록만 한다 |
+| 잘못된 값 | 부록 열거형 밖의 값이 든 보고는 반영하지 않고 로그만 남긴다 |
+| 배터리 | status는 `battery_pct`, 관제 안에서는 Pinky 전압으로 바꿔 쓴다(6.8 V = 0 %, 7.6 V = 100 %) |
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source <작업공간>/install/setup.bash          # amo_msgs를 colcon으로 빌드한 곳
+AMO_ROS_DOMAINS=30,31,32,33 AMO_DEV_PASSWORD='<개발용 비밀번호>' uv run amo-main-control
+```
+
+로봇 없이 확인할 때는 도메인마다 가짜 Pinky를 띄운다. 가짜 Pinky는 등록하고, 명령에 실제 차량처럼 답하고, 0.1 m/s로 장소 사이를 직선으로 움직인 것처럼 보고한다.
+
+```bash
+python -m amo_main_control.adapters.ros.fake_pinky --domain 30 --vehicle-no PINKY-01
+python -m amo_main_control.adapters.ros.fake_pinky --domain 31 --vehicle-no PINKY-02
+```
+
+검증 결과(2026-12-14, 시뮬레이션만):
+
+- ROS 없이 같은 링크 코드를 `MemoryBus`로 돌린 테스트 14개 통과(`tests/ros/test_ros_link.py`): 도메인 4개 등록, 택시 운행 끝에서 끝까지, 운영자 정지·재개, 등록 중 보낸 명령 보관, 명령 유실 후 다른 차량 재배차, 토픽 간 순서 뒤바뀜, 늦게 온 status, 차량 재시작(새 epoch, 이전 명령 만료, 재시작 승인 대기), 같은 명령 중복, 만료 명령 거절, 미등록 차량·잘못된 상태 거절, 잘못된 값 보고.
+- 실제 rclpy 위 테스트(`tests/ros/test_rclpy_link.py`)는 ROS 2와 `amo_msgs`가 있는 곳에서만 돈다. **이 환경에는 ROS 2가 없어 아직 실행하지 못했다.**
+- 실제 Pinky 쪽 연결 프로그램(`amo_vehicle_agent`, KC-152)은 아직 없다. 차량 모션은 이 단계에서 다루지 않는다.
+
 ### DB와 함께
 
 ```bash
@@ -123,4 +156,4 @@ TCP 프레임, 경로, 오류 코드는 [TCP 계약](../../../interfaces/tcp/REA
 - 지금 할 수 없는 명령은 큐에 쌓지 않고 409로 거부한다. 운영자가 "아무 일도 일어나지 않았다"는 것을 알아야 하기 때문이다.
 - 모든 명령은 계정 id와 함께 사건으로 남는다.
 
-차량 모션은 기본으로 꺼져 있다. 지금 단계는 mock 차량으로만 동작한다.
+차량 모션은 기본으로 꺼져 있다. ROS 2 연결은 가짜 Pinky로만 검증했다.

@@ -8,6 +8,10 @@
 | set        | unset          | sign-in and snapshot from the database, no vehicles|
 | set        | 1              | mock FMS writing to that database (throw-away only)|
 
+AMO_ROS_DOMAINS (for example 30,31,32,33) replaces the mock vehicles with the
+ROS 2 link (Stage 6): /amo/register is served in each domain and the vehicles in
+AMO_VEHICLE_NOS may register. It cannot be combined with AMO_SIMULATION.
+
 Operator commands need vehicles, so they answer 503 until a link exists.
 """
 
@@ -15,8 +19,10 @@ from __future__ import annotations
 
 import logging
 import secrets
+import threading
+from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from amo_main_control.adapters.db.accounts import PgAccounts
@@ -50,10 +56,29 @@ class ConfigError(RuntimeError):
 class Runtime:
     staff: StaffApi | None = None
     simulator: Simulator | None = None
+    # Background loops main() runs until shutdown; each takes the stop event.
+    workers: tuple[Callable[[threading.Event], None], ...] = field(default=())
+
+
+class Ticker:
+    """Calls Fms.tick() about once a second (lost links, unanswered commands)."""
+
+    def __init__(self, fms: Fms, period_s: float = 1.0) -> None:
+        self.fms, self.period_s = fms, period_s
+
+    def run(self, stop: threading.Event) -> None:
+        while not stop.wait(self.period_s):
+            try:
+                self.fms.tick()
+            except Exception:
+                _log.exception('FMS tick failed')
 
 
 def build(settings: Settings, stack: ExitStack) -> Runtime:
-    if not settings.db_dsn and not settings.simulation:
+    ros = bool(settings.ros_domains)
+    if ros and settings.simulation:
+        raise ConfigError('AMO_ROS_DOMAINS and AMO_SIMULATION cannot be used together')
+    if not settings.db_dsn and not settings.simulation and not ros:
         return Runtime()
     secret = settings.jwt_secret
     if not secret:
@@ -67,6 +92,13 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
     else:
         accounts, operations = _memory_accounts(settings), None
     auth = AuthService(accounts, secret, settings.session_ttl_s)
+    if ros:
+        fms = _ros(settings, stack)
+        if operations is None:
+            operations = MemoryOperations(fms.store)
+        return Runtime(
+            StaffApi(auth, operations, fms.operator), workers=(Ticker(fms).run,)
+        )
     if not settings.simulation:
         return Runtime(StaffApi(auth, operations))
     fms, simulator = _simulation(settings, stack)
@@ -99,3 +131,41 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
     simulator = Simulator(fms, link, sim_settings)
     simulator.start()
     return fms, simulator
+
+
+def _ros(settings: Settings, stack: ExitStack) -> Fms:
+    """Main Control with the ROS 2 vehicle link; needs ROS 2 and amo_msgs."""
+    try:
+        from amo_main_control.adapters.ros.rclpy_bus import RclpyBus
+        from amo_main_control.adapters.ros.vehicle_link import RosVehicleLink
+    except ImportError as error:  # pragma: no cover - depends on the machine
+        raise ConfigError(f'AMO_ROS_DOMAINS needs ROS 2 Jazzy: {error}') from error
+    store: Store = Store()
+    if settings.db_dsn:
+        store = PgStore(settings.db_dsn)
+        stack.callback(store.close)
+    buses = []
+    for domain in settings.ros_domains:
+        try:
+            bus = RclpyBus(domain, 'amo_main_control')
+        except ImportError as error:  # pragma: no cover - depends on the machine
+            raise ConfigError(
+                f'AMO_ROS_DOMAINS needs rclpy and amo_msgs (source the ROS 2 and '
+                f'interfaces setup first): {error}'
+            ) from error
+        buses.append(bus)
+    link = RosVehicleLink(buses)
+    stack.callback(link.close)
+    routes = LaneRoutes(GRAPH, speed_mps=SimSettings().speed_mps)
+    fms = Fms(link, routes, lambda: datetime.now(UTC), store=store)
+    link.attach(fms.reports, fms.links)
+    for vehicle_no in settings.vehicle_nos:
+        if fms.store.vehicle_by_no(vehicle_no) is None:
+            fms.add_vehicle(vehicle_no)
+    link.start()
+    _log.info(
+        'ROS 2 vehicle link on domains %s for %s',
+        ','.join(map(str, settings.ros_domains)),
+        ','.join(settings.vehicle_nos),
+    )
+    return fms

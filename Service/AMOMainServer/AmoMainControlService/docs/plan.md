@@ -148,6 +148,16 @@ cd ../../.. && uv run python tests/repository/check_tree.py
   graph (`lane_graph.py`) instead of straight lines.
 - Done when: a fake Pinky node in each domain runs the taxi flow end to end; message
   loss, reordering between topics and a node restart are tested. Motion stays off.
+- Result (2026-12-14, simulated only): `amo_msgs` package (4 messages, `Register`
+  service); `adapters/ros` with `RclpyBus` (one context, node and executor thread per
+  domain), `RosVehicleLink` and `FakePinky`; `AMO_ROS_DOMAINS` turns it on. The link
+  code is tested without ROS on `MemoryBus` (4 domains, taxi flow, loss, reordering,
+  restart, duplicates, expiry). Not yet run on real rclpy: no ROS 2 in the
+  environment where it was written; `tests/ros/test_rclpy_link.py` runs where it is.
+  Commands sent before a vehicle's first report of its new epoch wait in the link,
+  so the vehicle agent must publish a status right after registering. Signals
+  (domain 16, IF-11) and IF-06 are not part of this stage. A waiting ride is now
+  dispatched as soon as a vehicle's battery level is first known.
 
 ### Stage 7 — One real Pinky, then four
 
