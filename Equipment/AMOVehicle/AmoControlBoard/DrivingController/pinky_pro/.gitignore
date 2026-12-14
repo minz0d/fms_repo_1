@@ -1,0 +1,9 @@
+/assets/
+/runs/
+*.pt
+*.mp4
+*.jsonl
+*.log
+*.onnx
+*.yaml
+*.json
