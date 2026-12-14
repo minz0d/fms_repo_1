@@ -176,6 +176,9 @@ class BrainNode(Node):
         info = {'state': out.state, 'source': out.source, 'v': round(out.v, 3),
                 'w': round(out.w, 3), 'odom_stale': old, **out.info}  # fmt: skip
         info['mission'] = getattr(self.brain.mission, 'name', None)
+        loc = getattr(self.brain, 'loc', None)
+        if loc is not None and loc.ready:  # Map pose for the vehicle agent.
+            info['map_pose'] = [round(v, 4) for v in loc.to_map(odom)]
         self.status.publish(String(data=json.dumps(info)))
 
     def publish_route(self) -> None:

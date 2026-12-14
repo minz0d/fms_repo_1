@@ -218,6 +218,34 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 
 상태 확인: `curl http://<노트북>:8080/health` 또는 `ros2 topic echo /amode/vision_status`(받은 결과 수, 마지막 신호등·표지, 결과 나이). 끄려면 `ai_results:=false`.
 
+## 관제 연결: 차량 에이전트 (KC-152)
+
+`amode_drive/ros/vehicle_agent.py`는 관제(Main Control)의 명령을 주행 브레인 미션으로 바꾸고, 브레인이 한 일을 관제에 보고한다.
+메시지는 [interfaces/amo_msgs](../../../../../interfaces/amo_msgs/README.md)를 따른다. 동작 규칙은 `amode_drive/vehicle_agent.py`(ROS 없음)에 있고 단위 테스트가 있다.
+
+| 관제 명령 | 브레인에 보내는 것 | 관제에 보고하는 것 |
+| --- | --- | --- |
+| `MOVE_TO` 장소 | `{"cmd": "start", "name": "cmd-<id>", "stops": [[출발 차로, s], [도착 차로, s]]}` | 접수, 상태 변경, 출발. 브레인이 이 미션에서 `arrived`를 내면 도착, 완료 (대기소면 `CHARGING`) |
+| `STOP` / `RESUME` | `{"cmd": "stop"}` / `{"cmd": "resume"}` | 정지 / 재개 |
+| `ENTER_WAIT` | 없음 | 상태 변경 (탑승 대기 등) |
+
+- 출발 위치: 브레인이 지도 위치를 잡은 뒤에는 drive status의 `map_pose`, 그 전에는 시작 장소(`at_place`)나 마지막 도착 장소. 대기칸 D1–D4는 대기소 통로(`DEPOT`)로 본다.
+- 배터리: `battery_topic`(sensor_msgs/BatteryState 전압, 6.8 V = 0 %, 7.6 V = 100 %) 또는 시험용 `battery_fixed_pct`. 둘 다 없으면 NaN을 보내고, 관제는 배터리를 모르는 차량에 배차하지 않는다.
+- 관제가 보낸 명령은 이전 연결 세대, 이미 처리한 번호, 유효 시각이 지난 것이면 실행하지 않는다.
+
+실행 (Pinky의 도메인, `amo_msgs`를 빌드해 `source`한 터미널, 브레인과 같은 PC):
+
+```bash
+source /opt/ros/jazzy/setup.bash && source ~/amo_ws/install/setup.bash
+export ROS_DOMAIN_ID=30
+export PYTHONPATH=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive:~/fms_repo_1/maps:$PYTHONPATH
+python3 -m amode_drive.ros.vehicle_agent --ros-args -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_fixed_pct:=90.0
+```
+
+확인 결과 (2026-12-14, 시뮬레이션만): 에이전트 단위 테스트 9개 통과. 관제의 ROS 링크와 이 에이전트를 메모리 버스로 이어 택시 운행 한 번(대기소 → S8 픽업 → S2 → 대기소)이 모든 보고 `APPLIED`로 끝났다(브레인 도착은 손으로 넣음).
+같은 세 미션을 지도 모드 시뮬레이터로 돌리면 셋 다 도착하지만, **대기소 통로 끝에서 출발할 때 최대 228 mm 벗어난다.** 통로 끝에서 제자리로 돌아서는 동작이 브레인에 없어서다. 실차에서는 대기소에서 출발하기 전에 로봇을 출구 방향으로 돌려 두어야 한다.
+실제 ROS 위 실행과 실차 주행은 아직 하지 않았다.
+
 ## 노트북 세 대 기본 확인 (Pinky 1대)
 
 | 장비 | 하는 일 | 실행 |
