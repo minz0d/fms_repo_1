@@ -83,10 +83,15 @@ def _status(snapshot: dict[str, Any]) -> str:
     lines = ['vehicles:']
     for v in snapshot.get('vehicles', []):
         battery = v.get('batteryPercent')
+        pose = (
+            f'({v["xM"]:.2f}, {v["yM"]:.2f})'
+            if v.get('xM') is not None and v.get('yM') is not None
+            else '(no status yet)'
+        )
         lines.append(
             f'  {v["id"]:>3} {v["vehicleNo"]:<9} {v["status"]:<14} '
             f'{v["connection"]:<12} battery {"-" if battery is None else round(battery)}%'
-            f'  ({v["xM"]:.2f}, {v["yM"]:.2f})'
+            f'  {pose}'
             + ('  NEEDS OPERATOR' if v.get('needsOperator') else '')
             + (f'  [{v["unavailableReason"]}]' if v.get('unavailableReason') else '')
         )
