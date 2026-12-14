@@ -98,6 +98,7 @@ class VehicleAgent:
         self._seq = {n: itertools.count(1) for n in ('result', 'event', 'status')}
         self._keys = itertools.count(1)
         self._done: set[int] = set()
+        self._restarted_at = None  # Last time we re-sent a start to the brain.
 
     def _depot_key(self, place: str) -> str:
         """Bays D1-D4 are off the lane graph: the depot aisle stands for them."""
@@ -177,16 +178,31 @@ class VehicleAgent:
         self._result(msg, 'ACCEPTED')
         self._set_state(msg, _DRIVE_STATE[msg.target_kind])
         self.drive, self.mission = msg, f'cmd-{int(msg.command_id)}'
+        self._restarted_at = None
         self._event(msg, 'DEPARTED', place_key=self.place)
         if start[0] == goal[0] and abs(start[1] - goal[1]) < 0.03:
             self._arrive()  # Already there.
             return
+        self._start_drive(msg)
+
+    def _start_drive(self, msg) -> None:
+        """Tell the brain to drive the current command from where we are now."""
+        start = self._here()
+        goal = self.graph.access(self._depot_key(msg.target_place_key))
         mission = {
             'cmd': 'start',
             'name': self.mission,
             'stops': [[start[0], round(start[1], 3)], [goal[0], round(goal[1], 3)]],
         }
         self.send_mission(json.dumps(mission))
+
+    def _at_target(self, tol_m: float = 0.10) -> bool:
+        """Is the brain's map pose within tol_m of the current drive's target?"""
+        if self.map_pose is None or self.drive is None:
+            return False
+        key = self._depot_key(self.drive.target_place_key)
+        (tx, ty), _ = self.graph.places[key]
+        return math.hypot(self.map_pose[0] - tx, self.map_pose[1] - ty) <= tol_m
 
     def _here(self) -> tuple[str, float]:
         """Lane and distance to start from: the localized pose, else the place."""
@@ -210,12 +226,21 @@ class VehicleAgent:
             if pose is not None and len(pose) == 3:
                 self.map_pose = (float(pose[0]), float(pose[1]), float(pose[2]))
             self.speed = abs(float(info.get('v', 0.0)))
-            if (
-                self.drive is not None
-                and info.get('mission') == self.mission
-                and info.get('state') == 'arrived'
-            ):
-                self._arrive()
+            if self.drive is None:
+                return
+            state, mission = info.get('state'), info.get('mission')
+            if state == 'arrived' and (mission == self.mission or self._at_target()):
+                self._arrive()  # By name, or by pose: labels drift across restarts.
+            elif state in ('idle', 'arrived') and mission != self.mission:
+                # The brain is not on our drive (it or we restarted): start it again,
+                # at most once every 2 s so a slow brain is not flooded.
+                now = self.now()
+                if (
+                    self._restarted_at is None
+                    or (now - self._restarted_at).total_seconds() >= 2.0
+                ):
+                    self._restarted_at = now
+                    self._start_drive(self.drive)
 
     def on_battery_volts(self, volts: float) -> None:
         if not self.battery_fixed and volts > 0:

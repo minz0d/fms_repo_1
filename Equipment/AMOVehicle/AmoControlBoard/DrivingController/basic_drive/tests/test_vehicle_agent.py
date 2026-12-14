@@ -129,10 +129,34 @@ class AgentTest(unittest.TestCase):
         self.agent.publish_status()
         self.assertEqual(self.bus.sent('status')[-1].x_m, 1.3)  # Map pose now.
 
+    def test_arrival_by_pose_counts_even_under_another_mission_name(self) -> None:
+        self.cmd(command(11, 'MOVE_TO', target_kind='PICKUP', target_place_key='S8'))
+        (tx, ty), _ = GRAPH.places['S8']
+        self.agent.on_drive_status(
+            {'state': 'arrived', 'mission': 'cmd-OLD', 'map_pose': [tx + 0.02, ty, 0.0]}
+        )
+        self.assertIsNone(self.agent.drive)
+        self.assertEqual(self.agent.place, 'S8')
+
+    def test_brain_on_other_mission_gets_the_drive_again(self) -> None:
+        self.cmd(command(11, 'MOVE_TO', target_kind='PICKUP', target_place_key='S8'))
+        sent_before = len(self.missions)
+        # Brain reports it finished some other mission, far from our target.
+        self.agent.on_drive_status(
+            {'state': 'arrived', 'mission': 'cmd-OLD', 'map_pose': [0.3, 1.5, 0.0]}
+        )
+        self.assertEqual(len(self.missions), sent_before + 1)
+        self.assertEqual(json.loads(self.missions[-1])['name'], 'cmd-11')
+        self.assertIsNotNone(self.agent.drive)  # Still driving.
+        self.agent.on_drive_status(
+            {'state': 'arrived', 'mission': 'cmd-OLD', 'map_pose': [0.3, 1.5, 0.0]}
+        )
+        self.assertEqual(len(self.missions), sent_before + 1)  # Not within 2 s.
+
     def test_arrival_of_another_mission_is_ignored(self) -> None:
         self.cmd(command(11, 'MOVE_TO', target_kind='PICKUP', target_place_key='S8'))
         self.agent.on_drive_status({'state': 'arrived', 'mission': 'LK5'})
-        self.assertIsNotNone(self.agent.drive)
+        self.assertIsNotNone(self.agent.drive)  # No pose: not an arrival of ours.
 
     def test_depot_arrival_ends_charging(self) -> None:
         self.cmd(command(12, 'MOVE_TO', target_kind='DEPOT', target_place_key='D3'))
