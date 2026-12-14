@@ -84,7 +84,7 @@ def run_plan(monkeypatch, unseen):
         op=None,
         now=lambda: 0.0,
         get_logger=lambda: logs,
-        set_phase=lambda phase: calls.append(phase),
+        plan_done=lambda job: calls.append('READY' if node.gears else 'FAIL'),
     )
     node.plan_from = lambda *a: ParallelSteps.plan_from(node, *a)
     ParallelSteps.plan(node, [])

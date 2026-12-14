@@ -24,6 +24,7 @@
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import json  # 기록 주고받기
+from dataclasses import replace  # 속도 바꾼 차량 파라미터
 
 # --- ROS 2 -------------------------------------------------------------------------
 from geometry_msgs.msg import Twist  # 속도 명령
@@ -33,6 +34,7 @@ from std_msgs.msg import String  # 상태, 기록
 from std_srvs.srv import Trigger  # 시작
 
 # --- 이 패키지 ---------------------------------------------------------------------
+from pinky_wall_parking_maneuver.car_path import CarParams  # 경로 주행 파라미터
 from pinky_wall_parking_maneuver.lot_drive import LotDrive  # 주행 순서
 from pinky_wall_parking_maneuver.lot_guard import LotGuard  # 지도 길 앞 감시
 from pinky_wall_parking_maneuver.lot_links import LotLinks  # 탐색·주차 노드 연결
@@ -46,6 +48,7 @@ from pinky_wall_parking_maneuver.ros_helpers import (
     run,  # 노드 실행 (Ctrl+C 처리)
     twist,  # 속도 메시지
 )
+from pinky_wall_parking_maneuver.search_params import DEFAULTS  # 탐색 속도 기본값
 
 PARAMS = (
     ('map_file', ''),
@@ -56,6 +59,10 @@ PARAMS = (
     ('perp_search', False),  # 3b: 직각 칸을 perp_search 로 찾기 (False = 3a 정답 칸)
     # 줄 선택 룰: 볼 줄을 쉼표로 (예 N,PAR,P), 비우면 위 인자대로 한 줄 (lot_rows)
     ('rows', ''),
+    # 속도 (m/s): 탐색 구간, 경로 주행, 기어 끝 근처 (기본 = 탐색 노드·CarParams 와 같음)
+    ('cruise_v', DEFAULTS['cruise_v']),
+    ('v_max', CarParams().v_max),
+    ('v_slow', CarParams().v_slow),
 )
 
 
@@ -69,9 +76,11 @@ class LotDriveNode(LotGuard, LotLinks, Node):
         rows = [n.strip() for n in p['rows'].split(',') if n.strip()]
         perp = p['park_type'] != 'parallel' and not rows
         row = row_of(lot.perp, p['slot']) if perp else 'PAR'
+        cp = replace(CarParams(), v_max=p['v_max'], v_slow=p['v_slow'])
         self.drive = LotDrive(
-            lot, p['park_type'], p['lead_max'], None, row, p['perp_search'], rows
+            lot, p['park_type'], p['lead_max'], cp, row, p['perp_search'], rows
         )
+        self.drive.cruise = p['cruise_v']  # 탐색 구간 속도
         # odom, 발행한 기록 수, 명령 중
         self.odom = None
         self.sent = 0

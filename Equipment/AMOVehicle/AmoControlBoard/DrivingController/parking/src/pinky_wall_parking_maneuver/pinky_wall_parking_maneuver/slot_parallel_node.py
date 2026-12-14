@@ -102,7 +102,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
         self.phase = 'IDLE'
         # 최신 odom, 닿을 수 있는 점, 라이다 tf
         self.odom = None
-        self.odom_t = 0.0
+        self.odom_t, self.plan_t = 0.0, 0.0  # 마지막 odom 시각, 계획 끝 시각
         self.pts = None
         self.lidar = None
         self.t0, self.gears, self.follow = 0.0, None, None  # 관측 시작, 경로, 추종
@@ -135,10 +135,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def on_timer(self):
-        if (
-            self.phase in ('OBSERVE', 'PLAN', 'DRIVE', 'ALIGN')
-            and self.now() - self.odom_t > self.p['odom_timeout']
-        ):
+        if self.odom_lost():
             return self.stop('STOP odom timeout')
         box = self.inbox  # 탐색이 넘긴 크기·물체 격자
         # 둘 다 왔으면 관측 생략
@@ -163,6 +160,8 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
             threading.Thread(target=self.plan, args=(occ,), daemon=True).start()
         elif self.phase == 'PLAN':
             self.cmd_pub.publish(Twist())  # 계획 중 정지
+        elif self.phase == 'READY' and not self.odom_fresh():
+            self.cmd_pub.publish(Twist())  # 계획 뒤 새 odom 을 기다림 (정지)
         elif self.phase == 'READY':
             # 짧은 기어 = ALIGN 과 같은 추종
             self.follow = PathFollower(self.gears, self.cp, self.fine)

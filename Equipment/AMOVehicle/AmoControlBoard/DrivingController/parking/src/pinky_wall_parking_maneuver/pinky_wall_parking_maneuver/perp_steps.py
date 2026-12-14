@@ -28,7 +28,7 @@ class PerpSteps:
     """
 
     def plan(self, occ):
-        self.cells = occ  # 정렬 계획도 같은 격자
+        self.cells, job = occ, self.t0  # 정렬 계획도 같은 격자, 이 계획이 속한 주차
         time.sleep(max(0.0, self.p['settle'] - (self.now() - self.t0)))  # 다 멈춘 뒤
         t, why = self.now(), {}
         self.gears = plan_perp(
@@ -40,7 +40,7 @@ class PerpSteps:
             f'slot {self.sp.length:.3f} x {self.sp.width:.3f} m, entry '
             f'{self.sp.entry_gear:+d}, cells {len(occ)}'
         )
-        self.set_phase('READY' if self.gears else 'FAIL')
+        self.plan_done(job)  # 그 사이 멈췄으면 버림
 
     def intrusion(self):
         """Return how far (m) the body is in the side neighbor slots now."""

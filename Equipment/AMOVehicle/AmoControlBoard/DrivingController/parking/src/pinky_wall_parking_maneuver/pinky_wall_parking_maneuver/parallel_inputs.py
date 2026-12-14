@@ -57,7 +57,13 @@ class ParallelInputs:
             self.view.update(pts, sensor[:2])  # 모양 무관 물체 격자
 
     def on_start(self, request, response, goal_t=None):
-        if self.odom is None or self.phase in ('OBSERVE', 'PLAN', 'DRIVE', 'ALIGN'):
+        if self.odom is None or self.phase in (
+            'OBSERVE',
+            'PLAN',
+            'READY',
+            'DRIVE',
+            'ALIGN',
+        ):
             response.success = False
             response.message = f'busy or no odom ({self.phase})'
             return response
