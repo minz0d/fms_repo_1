@@ -123,7 +123,7 @@ def run(free, start=(0.0, 0.0, 0.0), odom_scale=1.0, **err):
             if core.last.get('spread') is not None:
                 n, spread = n + 1, spread + [core.last['spread'] * 1000]
             if done:
-                (cx, cy, _), _, _, _ = core.goal()
+                (cx, cy, _), _, _ = core.goal()
                 return {
                     'verdict': 'DONE',
                     'x_mm': round((cx - want[0]) * 1000, 1),

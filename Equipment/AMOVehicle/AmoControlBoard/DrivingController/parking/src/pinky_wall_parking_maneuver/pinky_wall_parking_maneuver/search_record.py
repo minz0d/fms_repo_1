@@ -9,7 +9,7 @@
 내용 (좌표는 모두 출발 기준 m, 각도 rad. 출발 = 원점, 진행 = +x):
   t (영상 처리 시각 s), img (영상 header 시각 s), event (image / CRUISE / STOP / DONE / FAIL),
   phase, pose (x, y, yaw), cmd (v, w: 마지막 속도 명령), lines (지도 선 (theta, d, s0, s1)),
-  lane (차선 쪽 선 양 끝 [[x, y], [x, y]] 또는 None), cars (라이다 이웃 차 중심), occ (라이다 물체 칸 수),
+  lane (차선 쪽 선 양 끝 [[x, y], [x, y]] 또는 None), occ (라이다 물체 칸 수),
   cands (같은 쪽 후보: cx, cy, yaw, length, width, side, src), wrong_side (반대쪽 후보 수),
   best (확정에 쓰는 후보 번호 (cands 안) 또는 None), hits (연속 후보 수), spread (평균에서 가장 먼 후보 m),
   diag (fuse 이유), end (줄 끝·max_dist 글 또는 None), goal (DONE 때 칸 중심·크기)
@@ -26,7 +26,7 @@ import numpy as np  # 선 끝
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.lane_frame import frame  # 차선 쪽 선
 
-VERSION = 1  # 형식 바꾸면 올림
+VERSION = 2  # 형식 바꾸면 올림 (2: cars = 원통 이웃 차 중심 없앰, 12-13)
 
 
 def rnd(v, k=4):
@@ -73,7 +73,6 @@ def record(
     hits=0,
     spread=None,
     diag=None,
-    cars=(),
     occ=0,
     fp=None,
     end=None,
@@ -94,7 +93,6 @@ def record(
         'cmd': [rnd(v) for v in cmd],
         'lines': [[rnd(v) for v in ln] for ln in lines],
         'lane': lane_ends(lines, pose, fp) if fp is not None else None,
-        'cars': [[rnd(v) for v in c[:2]] for c in cars],
         'occ': int(occ),
         'cands': [slot_dict(c) for c in cands],
         'wrong_side': int(wrong_side),

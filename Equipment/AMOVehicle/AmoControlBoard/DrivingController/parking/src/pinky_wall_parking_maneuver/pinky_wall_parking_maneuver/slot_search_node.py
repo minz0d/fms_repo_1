@@ -2,14 +2,14 @@
 
 칸 위치 모르는 상태에서 평행 칸 찾기 (ROS 2 노드)
 
-역할: 차선을 따라 저속 직진하며 카메라 칸 선 지도 (line_map) 와 라이다 앞뒤 차 (원통) 를 쌓고, 빈 칸을 확정하면 정지해서
+역할: 차선을 따라 저속 직진하며 카메라 칸 선 지도 (line_map) 와 라이다 물체 격자 (모양 무관) 를 쌓고, 빈 칸을 확정하면 정지해서
       주차 노드 (slot_parallel_node) 에 넘긴다. 계산은 search_core.SearchCore (bag 도구 search_eval 과
       공용), 여기는 ROS 입출력.
 - 구독 : 영상 (image_topic, compressed = true 면 CompressedImage, reliable depth 1), odom,
   scan, tf
 - 발행 : cmd_vel, slot_search/state (String), slot_search/debug (String JSON, 영상 처리마다 + 상태
          바뀔 때 판단 근거, search_record 참고. 학습 데이터용으로 bag 에 녹화), 칸 넘기기 = slot_goal.GoalSender
-         (slot_parallel/goal + goal_size (잰 칸 길이·폭) + goal_cars (탐색 중 본 이웃 차) + goal_occ
+         (slot_parallel/goal + goal_size (잰 칸 길이·폭) + goal_occ
          (칸 둘레 물체 격자, 모양 무관), 같은 header). 서비스: slot_search/start
 방법: CRUISE: cruise_v 전진, 조향 = lane_keep (선 기준 주행, 선을 보기 전에는 출발 방향 유지), 영상은 image_period
         마다 한 장
@@ -57,7 +57,7 @@ from tf2_ros import (
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.fusion_params import FusionParams  # 칸 규격
-from pinky_wall_parking_maneuver.obstacles import ObsParams  # 원통·차체 파라미터
+from pinky_wall_parking_maneuver.obstacles import ObsParams  # 내 차체 파라미터
 from pinky_wall_parking_maneuver.pose_math import relative  # 출발 기준 자세
 from pinky_wall_parking_maneuver.ros_helpers import (
     run,  # 노드 실행 (Ctrl+C 처리)
@@ -110,7 +110,7 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
         self.buf = Buffer()  # tf (라이다 장착 위치)
         self.tfl = TransformListener(self.buf, self)
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.sender = GoalSender(self)  # 칸 goal + 잰 크기 + 이웃 차
+        self.sender = GoalSender(self)  # 칸 goal + 잰 크기 + 물체 격자
         self.state_pub = self.create_publisher(String, 'slot_search/state', 10)
         self.dbg_pub = self.create_publisher(
             String, 'slot_search/debug', 50
@@ -150,7 +150,8 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
         )  # 새 탐색 (출발 = 지금 odom)
         self.get_logger().info(
             f'lines seen up to {self.core.map.lp.far:.3f} m ahead, '
-            f'slot dividers only from within {self.core.map.sure:.3f} m'
+            f'slot dividers only from within {self.core.map.sure:.3f} m, '
+            f'line pick {self.p["line_model"] or "rule"}'
         )
         self.set_phase('CRUISE')
         response.success, response.message = True, 'started'
@@ -176,7 +177,7 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
                 )
             w = self.core.keep.turn(
                 relative(self.start, self.odom)
-            )  # 선 기준 (선 전: 이웃 줄 / 칸 쪽 기울기)
+            )  # 선 기준 (선 전: 칸 쪽 기울기)
             self.cmd = (self.p['cruise_v'], w)
             self.cmd_pub.publish(twist(*self.cmd))
         elif self.phase == 'STOP':

@@ -102,6 +102,13 @@ def scene_poses(scene):
     return shift, parked
 
 
+def parked_frames(flat):
+    """(x, y, yaw) 를 이어 붙인 목록 -> [(tf 이름 parked_<i>, x, y, yaw), ...]."""
+    if len(flat) % 3:
+        raise ValueError(f'poses = x, y, yaw per parked robot: {len(flat)} values')
+    return [(f'parked_{i}', *flat[3 * i : 3 * i + 3]) for i in range(len(flat) // 3)]
+
+
 def build_scene_sdf(scene, urdf_xml=None):
     """장면 dict (+ 핑키 URDF 문자열, 세워 둔 핑키가 있을 때) -> SDF 문자열."""
     shift, parked = scene_poses(scene)

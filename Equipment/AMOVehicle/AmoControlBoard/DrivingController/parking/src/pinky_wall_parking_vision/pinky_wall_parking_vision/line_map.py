@@ -37,6 +37,7 @@ from pinky_wall_parking_vision.map_math import (
     align,
     compose,
     corrected,
+    grid_affine,
     lane_of,
 )
 
@@ -46,7 +47,7 @@ class LineMap:
     poses.
     """
 
-    def __init__(self, cam=None, lp=None, mp=None, xp=None, sure=None):
+    def __init__(self, cam=None, lp=None, mp=None, xp=None, sure=None, extract=None):
         self.cam, self.lp, self.mp = (
             cam or Camera(),
             lp or LineParams(),
@@ -54,6 +55,7 @@ class LineMap:
         )
         self.sure = self.lp.far if sure is None else sure  # 믿을 거리 (m, 앞으로)
         self.xp = xp or ExtractParams()  # 선 뽑기 (대비 / 색)
+        self.extract = extract or line_top  # 선 칸 고르기 (룰, 또는 line_model)
         x0, x1, y0, y1 = self.mp.bounds
         self.size = (
             int(round((x1 - x0) / self.lp.res)) + 1,
@@ -101,7 +103,7 @@ class LineMap:
         lp, cam = self.lp, self.cam
         occ = occluder_mask(boxes or [], cam, lp)
         # 선, 보인 영역
-        top = line_top(rgb, occ, cam, lp, self.xp)
+        top = self.extract(rgb, occ, cam, lp, self.xp)
         vis = top_view(255 - occ, cam, lp)
         lines = fit_lines(top, lp)
         obs = self.lane(lines, compose(self.corr, odom))
@@ -114,15 +116,7 @@ class LineMap:
         elif obs is not None and self.mp.correct:
             self.correct(obs, odom)
         pose = compose(self.corr, odom)
-        c, s = math.cos(pose[2]), math.sin(pose[2])
-        t = (
-            np.array([[c, -s], [s, c]]) @ [0.0, -lp.side]
-            + pose[:2]
-            - np.array(self.mp.bounds[::2])
-        ) / lp.res
-        m = np.array(
-            [[c, -s, t[0]], [s, c, t[1]]], np.float32
-        )  # 로봇 격자 -> 지도 격자
+        m = grid_affine(pose, lp, self.mp.bounds)  # 로봇 격자 -> 지도 격자
         near = int(self.sure / lp.res) + 1  # 믿을 거리 안의 열 수
         for hit, seen, n in (
             (self.hit, self.seen, top.shape[1]),

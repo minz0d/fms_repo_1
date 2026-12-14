@@ -23,14 +23,20 @@ MAP = (
 ODOM0, DT = (3.0, -2.0, 0.7), 0.05  # 지도와 다른 odom 원점, 주기
 
 
-def run(d, odom, real, states, t=0.0, t_max=120.0):
+def asked(d):
+    """Return True once d told its search node the row ended (run's until)."""
+    return d.asked
+
+
+def run(d, odom, real, states, t=0.0, t_max=120.0, until=None):
     """Drive d on a unicycle (no error) while its state is in states.
 
     odom = odom pose now, real = true map pose of odom ODOM0 (where the robot was
-    placed). Return (true map poses, commands, odom at the end).
+    placed), until(d) = stop early (None = never). Return (true map poses, commands,
+    odom at the end).
     """
     poses, cmds, t_end = [], [], t + t_max
-    while d.state in states and t < t_end:
+    while d.state in states and t < t_end and not (until and until(d)):
         v, w = d.step(odom, t)
         cmds.append((v, w))
         x, y, a = odom

@@ -18,7 +18,8 @@
       start_yaw, keep_lines, tol_x, line_margin (keep_lines 칸 선 여유 m, 기본 0.006 = 시뮬 시험
       값), search_only, pick, max_dist (탐색 거리 상한 m, 기본 1.0 = 칸 C (출발에서 약 1.085 m) 도 찾게. 줄
       끝 판정 전 안전 한도), cruise_v (탐색 속도 m/s, 비우면 노드 기본 0.03),
-      size_free (true = 표준 칸 크기 없이 카메라로 잰 네 변만으로 칸 찾기, 기본 false)
+      size_free (true = 표준 칸 크기 없이 카메라로 잰 네 변만으로 칸 찾기, 기본 false),
+      decider (rule / policy = 학습 정책이 확정·계속·줄 끝을 고름), policy_file (정책 npz)
 실행: ros2 launch pinky_wall_parking_maneuver slot_parallel_real.launch.py
         search_only:=true
       ros2 launch pinky_wall_parking_maneuver slot_parallel_real.launch.py style:=multi
@@ -67,6 +68,8 @@ NODE_ARGS = [
     ('max_dist', '1.0'),
     ('cruise_v', ''),
     ('size_free', 'false'),
+    ('decider', 'rule'),  # 탐색 확정 판단: rule / policy (학습 정책, search_learn)
+    ('policy_file', ''),  # decider policy 의 정책 npz (CPU numpy)
 ]  # 노드 / 장면 인자
 
 
@@ -122,6 +125,8 @@ def setup(context):
                     'slot_width': float(arg['slot_width']),
                     'pick': int(arg['pick']),
                     'size_free': arg['size_free'].lower() == 'true',
+                    'decider': arg['decider'],
+                    'policy_file': arg['policy_file'],
                     **{k: float(arg[k]) for k in ('max_dist', 'cruise_v') if arg[k]},
                 }
             ],

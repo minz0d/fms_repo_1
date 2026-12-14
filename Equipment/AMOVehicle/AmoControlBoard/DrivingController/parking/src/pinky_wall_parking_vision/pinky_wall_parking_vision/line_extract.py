@@ -54,6 +54,7 @@ from pinky_wall_parking_vision.line_slot import (
     occluder_mask,  # 이웃 차 영역
     top_view,  # 바닥 역투영
 )
+from pinky_wall_parking_vision.top_input import top_gray  # 선 뽑기 입력
 
 
 @dataclass
@@ -142,9 +143,7 @@ def line_top(rgb, occ, cam, lp, xp):
         mask = line_mask(rgb, lp)
         mask[occ > 0] = 0
         return top_view(mask, cam, lp)
-    gray = top_view(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), cam, lp)
-    seen = top_view(np.full(occ.shape, 255, np.uint8), cam, lp) > 0  # 화면 안 바닥 칸
-    cars = top_view(occ, cam, lp) > 0  # 이웃 차 칸
+    gray, seen, cars = top_gray(rgb, occ, cam, lp)  # 바닥 그림, 화면 안, 이웃 차
     hidden = cars | ~seen
     r0, r1 = int((lp.side - xp.ref_y) / lp.res), int((lp.side + xp.ref_y) / lp.res) + 1
     c0, c1 = int(xp.ref_x[0] / lp.res), int(xp.ref_x[1] / lp.res) + 1

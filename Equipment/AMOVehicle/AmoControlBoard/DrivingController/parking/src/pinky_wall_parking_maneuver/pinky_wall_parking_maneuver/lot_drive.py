@@ -9,7 +9,9 @@
       차례로 따라감) -> TO_EXIT (출구 화살표 머리까지) -> EXITED. 지도에 U 턴·출구가 없으면 PAR_FULL
       에서 멈춤.
       직각 (park_type front / rear, 3a) = IDLE -> PERP_PARK (perp_park 이 지도 정답 칸에 주차) ->
-      PARKED.
+      PARKED. 3b (search) = IDLE -> PERP_SEARCH (줄 앞 차로를 탐색 속도로 지도 길 주행, perp_search 가
+      칸 확정) -> PERP_PARK -> PARKED. 길 끝에서는 탐색 노드에 알리고 서서 답을 기다림 (확정 중이던 칸은
+      마저 봄): END 면 출구 차로는 EXITED, 아니면 UTURN -> TO_EXIT.
       어디서든 자식 노드 실패 = FAIL. 지도 길 (ENTER, UTURN, TO_EXIT) 은 이 노드가 달리고, 앞에 물체가
       있다고 노드가 알리면 (blocked) 멈췄다가 비켜지면 다시 감
 방법: docs/lot_drive.md, 길 계산은 lot_route.
@@ -29,30 +31,44 @@ from pinky_wall_parking_maneuver.lot_route import (
     lane_change,  # 평행 주차 차로로
     legs,  # U 턴 화살표 순서
 )
+from pinky_wall_parking_maneuver.lot_rows import onto_search  # U 턴 -> 탐색 선
+
+SEARCHES = {'PAR_SEARCH': 'PAR_PARK', 'PERP_SEARCH': 'PERP_PARK'}  # 탐색 -> 주차 상태
 
 
 class LotDrive(LotBase):
     """Parking-lot drive sequence (state machine inputs)."""
 
     # --- 입력 ---------------------------------------------------------------------
-    def begin(self, odom, t):
+    def begin(self, odom, t, look=None):
         """Start at the map start pose (robot placed at the lot entrance). Return False
-        unless IDLE (once per run).
+        unless IDLE (once per run). look = RowLook.free of the row name (row rule).
         """
         if self.state != 'IDLE':  # 다시 시작 = 노드 재시작 (출발 자리)
             return False
         self.t, self.odom0 = t, odom
         self.pose = self.to_map(odom)
+        names = self.plan.pop(0) if self.plan else [self.row]  # 입구 차로의 줄
+        if not names:  # 볼 줄이 U 턴 뒤에만 있음
+            self.line = None  # 아직 그 줄 차로가 아님 (U 턴부터)
+            self.record('start', rule='no row on the entry lane')
+            self.after_row('no row on the entry lane', odom)
+            return True
         self.record(
             'start',
-            decision={
+            decision=self.choose(names, look)
+            if self.plan is not None
+            else {
                 'name': 'row',
                 'options': sorted(self.lot.rows) + sorted(self.lot.perp),
                 'choice': self.row,
                 'rule': f'park_type {self.park_type}',
             },
         )
-        if self.park_type != 'parallel':  # 3a: 차로에서 출발, 정답 칸 (탐색은 3b)
+        if self.search:  # 3b: 줄 앞 차로를 탐색 속도로 끝까지, perp_search 가 칸 찾기
+            self.start_search(odom)
+            return True
+        if self.park_type != 'parallel':  # 3a: 차로에서 출발, 정답 칸
             self.calls.append('perp_park/start')
             self.go('PERP_PARK', 'park_start', rule='3a: slot from the map (truth)')
             return True
@@ -60,19 +76,13 @@ class LotDrive(LotBase):
             odom,
             self.pose,
             self.to_odom,
-            self.lot.rows['PAR'],
+            self.lot.rows[self.row],
             self.offset,
             self.lead_max,
             self.cp,
         )
         self.drive('ENTER', 'enter', gears, goal or self.pose, lead=rnd(lead))
         return True
-
-    def block(self, text):
-        """Front guard from the node: text = object ahead (stop), None = clear."""
-        if self.state in DRIVES and bool(text) != bool(self.blocked):
-            self.record('guard_wait' if text else 'guard_clear', reason=text)
-        self.blocked = text
 
     def step(self, odom, t):
         """Return (v, w) for this control tick, or None when another node drives (or
@@ -83,12 +93,17 @@ class LotDrive(LotBase):
             return None
         if self.blocked:  # 앞 물체: 멈춰 기다림
             return 0.0, 0.0
-        v, w = self.follow.step(odom)
-        if not self.follow.done:
+        keep = self.state == 'PERP_SEARCH' and self.keep and self.joined(odom)
+        v, w = (self.keep_step(odom) or (0.0, 0.0)) if keep else self.follow.step(odom)
+        if v or not (keep or self.follow.done):
             return v, w
         if self.state == 'ENTER':
             self.calls.append('slot_search/start')  # 노드가 서비스 호출
             self.go('PAR_SEARCH', 'search_start')
+        elif self.state == 'PERP_SEARCH':  # 길 끝: 탐색 노드에 알리고 서서 답을 기다림
+            if not self.asked:  # 확정 중이면 마저 보고 DONE, 아니면 END (on_search)
+                self.asked = True
+                self.calls.append(f'{self.search_node}/stop')
         elif self.route:  # 다음 U 턴 화살표
             self.next_leg(odom)
         elif self.state == 'UTURN':
@@ -103,44 +118,68 @@ class LotDrive(LotBase):
         return 0.0, 0.0
 
     def next_leg(self, odom):
-        """Drive onto the next U-turn arrow line."""
+        """Drive onto the next U-turn arrow line. The last one, with a row to search
+        after the U-turn: onto that row's search line, searching from now (lot_seen).
+        """
         line, toward = self.route.pop(0)
+        names = [] if self.route or not self.plan else self.plan.pop(0)  # U 턴 뒤 줄
+        if names:
+            line = onto_search(self.lot, names[-1], self.offset, line)
         maps = (self.to_odom, self.to_map)
         lanes = [r.lane for r in self.lot.rows.values()]  # 칸 줄 경계 (차체 안 넘음)
         gears, goal = join_line(
             odom, self.to_map(odom), maps, line, toward, self.cp, lanes
         )
+        if names:
+            rec = self.choose(names, None)
+            return self.start_search(odom, (gears, goal), decision=rec)
         self.drive('UTURN', 'uturn_leg', gears, goal or self.pose, left=len(self.route))
 
-    def on_search(self, rec, odom=None):
-        """slot_search/debug record (dict): DONE -> PAR_PARK, END (no free slot) ->
-        UTURN (PAR_FULL if the map has no way out), FAIL -> FAIL.
+    def on_search(self, rec, odom=None, row=None):
+        """slot_search/debug or perp_search/debug record (dict; row = the row of the
+        perp_search node, None = not told): DONE -> PAR_PARK / PERP_PARK, END (no free
+        slot) -> UTURN (PAR_FULL if the map has no way out), FAIL -> FAIL. The search
+        node alone ends a row (parallel: the lane line ends, perpendicular: told at
+        the end of the map road), after any slot it was confirming (confirm_run.Hold).
         """
-        if self.state != 'PAR_SEARCH' or rec.get('event') not in (
-            'DONE',
-            'END',
-            'FAIL',
-        ):
+        if row not in (None, self.row):  # 다른 줄 탐색 노드의 기록
             return
-        if rec['event'] == 'DONE':
+        if self.state == 'PERP_SEARCH' and rec.get('entrance') and odom is not None:
+            self.keep_entrance(rec['entrance'], odom)  # 본 칸 입구 선으로 바로잡기
+        if self.state == 'PAR_SEARCH':
+            self.see_lane(rec, odom)  # 차선 쪽 선 기억 (끝나면 지도 자세 맞춤)
+        if rec.get('event') == 'DONE' and self.state in SEARCHES:
+            self.route = []
             return self.go(
-                'PAR_PARK',
+                SEARCHES[self.state],
                 'slot_found',
                 goal=rec.get('goal'),
                 decision={
                     'name': 'park',
                     'options': ['park', 'continue'],
                     'choice': 'park',
-                    'rule': 'slot_search confirmed (pick)',
+                    'rule': f'{self.state} confirmed (pick)',
                 },
             )
+        if self.state not in SEARCHES or rec.get('event') not in ('END', 'FAIL'):
+            return
         reason = rec.get('end') or ''
         if rec['event'] == 'FAIL':
-            return self.go('FAIL', 'fail', reason=f'slot_search: {reason}')
+            return self.go('FAIL', 'fail', reason=f'{self.state}: {reason}')
+        self.after_row(reason, odom)
+
+    def after_row(self, reason, odom):
+        """Row full: on the exit lane = EXITED (search drove to the exit arrow head),
+        else follow the U-turn arrows (PAR_FULL / PERP_FULL if no way out).
+        """
+        if self.line is not None and self.line[2]:
+            return self.go('EXITED', 'exited', reason=f'row full ({reason})')
         self.route, _ = legs(self.lot)
         way = bool(self.route) and odom is not None
+        if way:
+            self.anchor(odom)  # 방금 따라간 선으로 지도 자세 다시 맞춤
         self.go(
-            'PAR_FULL',
+            'PERP_FULL' if self.search else 'PAR_FULL',
             'row_full',
             reason=reason,
             decision={
@@ -152,14 +191,3 @@ class LotDrive(LotBase):
         )
         if way:
             self.next_leg(odom)
-
-    def on_park(self, text):
-        """slot_parallel/state or perp_park/state text: DONE -> PARKED, FAIL / STOP ...
-        -> FAIL.
-        """
-        if self.state not in ('PAR_PARK', 'PERP_PARK'):
-            return
-        if text == 'DONE':
-            self.go('PARKED', 'parked')
-        elif text.startswith(('FAIL', 'STOP')):
-            self.go('FAIL', 'fail', reason=f'{self.state}: {text}')

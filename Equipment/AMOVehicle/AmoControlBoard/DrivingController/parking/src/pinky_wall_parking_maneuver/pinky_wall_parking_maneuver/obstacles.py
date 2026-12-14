@@ -1,12 +1,11 @@
 """src/pinky_wall_parking_maneuver/pinky_wall_parking_maneuver/obstacles.py
 
-라이다 장애물 (핑키 퍼크 -> OBB) 과 충돌 검사
+내 로봇 차체 치수와 충돌 검사
 
-역할: 라이다 점에서 다른 핑키를 찾아 차체 크기의 장애물로 바꾸고, 내 로봇 자세가 장애물과 겹치는지 판정한다. ROS 미사용.
-방법: 라이다 높이 (약 97 mm) 에서 다른 핑키는 라이다 퍼크 (반지름 25 mm) 의 원호로만 보인다 (시뮬 scan_shape_check: 점 2~6
-      개). 퍼크 중심 = 차체 중심 (base_footprint x -17 mm). 그래서 점 묶음에 반지름 고정 원을 맞춰 중심을 구하고,
-      방향을 알면 그 방향의 상자 (OBB), 모르면 상자가 어느 방향이든 들어가는 원 (반 대각선 80.7 mm + 여유) 으로 둔다.
-      충돌: 상자-상자 = SAT (두 상자 축 4 개에 투영해 겹침), 상자-원 = 상자 안 최근접점 거리, 상자-점 = 상자 좌표로 범위 비교.
+역할: 내 로봇 차체 상자 (OBB) 와 장애물 (상자·원·점) 이 겹치는지 판정한다. ROS 미사용.
+      장애물은 라이다가 본 물체 격자 (모양 무관, occupancy) 와 칸 선 상자에서 만든다. 예전의 "라이다 원통 = 다른 핑키"
+      장애물 (퍼크 원 맞춤) 은 없앰 (12-13: 큰 물체 모서리·기둥도 핑키로 봄).
+방법: 충돌: 상자-상자 = SAT (두 상자 축 4 개에 투영해 겹침), 상자-원 = 상자 안 최근접점 거리, 상자-점 = 상자 좌표로 범위 비교.
 실행: 라이브러리 (경로 계획, 단위 시험에서 호출).
 """
 
@@ -23,15 +22,9 @@ import numpy as np  # 점 배열
 # ==================================================================================
 @dataclass
 class ObsParams:
-    puck_r: float = 0.025  # 라이다 퍼크 반지름 (m, 시뮬 측정 25.0 mm)
-    gap: float = 0.02  # 이웃 점 거리 한도 (m, 묶음 나누기)
-    max_span: float = 0.055  # 묶음 폭 한도 (m, 퍼크 지름 + 여유)
-    max_resid: float = 0.003  # 원 맞춤 잔차 한도 (m, RMS)
-    body_x: tuple = (-0.076, 0.042)  # 핑키 외곽 x (base_footprint 기준, m)
-    body_w: float = 0.055  # 핑키 외곽 반폭 (m)
+    body_x: tuple = (-0.076, 0.042)  # 내 로봇 (핑키) 외곽 x (base_footprint 기준, m)
+    body_w: float = 0.055  # 내 로봇 (핑키) 외곽 반폭 (m)
     margin: float = 0.01  # 장애물 여유 (m)
-    track_n: int = 15  # 퍼크 중심 누적 개수
-    assoc: float = 0.05  # 같은 퍼크로 볼 거리 (m)
 
 
 def body_half(p):
@@ -80,16 +73,6 @@ def robot_obb(pose, p, extra=0.0):
     return Obb(
         x + off * math.cos(yaw), y + off * math.sin(yaw), yaw, hl + extra, hw + extra
     )
-
-
-def pinky_obstacle(center, yaw, p):
-    """Return an Obb (yaw known) or a (center, radius) circle (yaw None) around a puck
-    center.
-    """
-    hl, hw, _ = body_half(p)  # 차체 치수
-    if yaw is None:
-        return (np.asarray(center, dtype=float), math.hypot(hl, hw) + p.margin)
-    return Obb(center[0], center[1], yaw, hl + p.margin, hw + p.margin)
 
 
 # ==================================================================================

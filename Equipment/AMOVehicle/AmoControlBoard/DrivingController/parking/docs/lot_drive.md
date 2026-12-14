@@ -6,6 +6,8 @@
 - 차선 바꿈: 지도 (lot_map) 의 평행 줄 탐색 시작 자세로 가는 Reeds-Shepp 경로 (car_path.plan, 회전 반경 = 주차와 같음).
   탐색 시작 = 첫 나눔 선 lead 앞. lead 는 lead_max (시뮬에서 검증된 탐색 출발 거리) 부터 줄여 가며 전진만으로 갈 수 있는
   가장 큰 값 (입구가 줄에 가까워 차선 바꿀 거리가 모자라면 줄임). 줄일 간격 = 경로 점 간격 (CarParams.step)
+  지도 길이 이미 차선 옆 (LaneKeep offset) 에 세우므로 그 뒤 탐색은 선 전 칸 쪽 기울기를 끔 (approach_deg 0,
+  lot_sim_args.par_case. 12-13 실물: 기울기가 한 번 더 붙어 차선 30 mm 까지 감 -> 주차 계획 실패)
 - 다 찬 줄 (2 단계): 탐색이 END (줄 끝 또는 max_dist 까지 빈 칸 없음) 를 내면 PAR_FULL 판단 기록 (after_row: uturn
   / stop) 뒤 지도의 U 턴 화살표 (lot_v28_map.yaml uturn) 를 차례로 따라가고 (UTURN), 출구 화살표 머리까지 가서 (TO_EXIT)
   EXITED. 지도에 U 턴·출구가 없으면 PAR_FULL 에서 멈춤. 탐색 FAIL (차선 놓침·앞 물체) 은 FAIL

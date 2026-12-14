@@ -101,3 +101,29 @@ def row_of(perp, slot):
     if len(rows) != 1:
         raise ValueError(f'slot {slot!r} is not in one perpendicular row: {rows}')
     return rows[0]
+
+
+def search_line(lot, row, offset):
+    """Return (start, end, exits) of the 3b search drive (map poses heading the drive
+    direction). start = where the lot route reaches this lane (lot start or a U-turn
+    arrow tail, the one nearest the lane line), on the lane line. end = one slot width
+    past the last divider (or the exit arrow head if the lane is the exit, exits True)
+    on the line offset (m) from the slot entrances toward the lane: the camera sees
+    the dividers only near the robot side (lane center = entrances out of view).
+    """
+    u, p0 = drive_dir(row), row.drive[0]
+    yaw, left = math.atan2(u[1], u[0]), np.array([-u[1], u[0]])
+    tails = [np.array(lot.start[:2])] + [ln[0] for ln in lot.uturn]
+    tail = min(tails, key=lambda q: abs(drive_dist(row, q)))  # 이 차로에 들어오는 점
+    along = [float(u @ (d.mean(0) - p0)) for d in row.divs]
+    width = float(np.min(np.diff(along)))  # 칸 폭 (가장 좁은 나눔 선 간격)
+    mouth = float(
+        np.mean([min((drive_dist(row, q) for q in d), key=abs) for d in row.divs])
+    )  # 입구 (차로 선에서 잰 옆 거리, 왼쪽 +)
+    side = p0 + left * (mouth - math.copysign(offset, mouth))  # 탐색 선 위 한 점
+    s0, s1 = float(u @ (tail - p0)), along[-1] + width
+    exits = lot.out is not None and np.allclose(lot.out, row.drive)
+    if exits:  # 출구 차로: 출구 화살표 머리까지
+        s1 = min(s1, float(u @ (lot.out[1] - p0)))
+    start = (*(p0 + u * s0).tolist(), yaw)
+    return start, (*(side + u * s1).tolist(), yaw), bool(exits)

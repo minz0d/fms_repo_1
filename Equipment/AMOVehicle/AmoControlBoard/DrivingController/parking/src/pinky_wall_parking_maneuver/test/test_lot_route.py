@@ -20,6 +20,7 @@ import math  # 각도
 import pytest  # 자세별 시험
 import yaml  # 장면 파일
 from lot_drive_helpers import MAP, ODOM0, run  # 지도, odom 원점, 단륜차 주행
+from obstacle_helpers import parked_box  # 세워 둔 차 상자 (위치를 아는 시험 장면)
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.car_path import CarParams  # 회전 반경
@@ -30,7 +31,6 @@ from pinky_wall_parking_maneuver.obstacles import (
     Obb,  # 상자
     ObsParams,  # 차체 크기
     Obstacles,  # 장애물 묶음
-    pinky_obstacle,  # 세워 둔 핑키
     pose_collides,  # 충돌
 )
 
@@ -53,7 +53,7 @@ def scene_obstacles(lot, op):
         for b in sc['boxes']
     ]
     cars = [
-        pinky_obstacle((c['x'], c['y']), math.radians(c['yaw_deg']), bare)
+        parked_box((c['x'], c['y']), math.radians(c['yaw_deg']), bare)
         for c in sc['parked'][:3]  # 0~2 = 칸 A·B·C (다 찬 줄)
     ]
     return Obstacles(boxes=boxes + cars)

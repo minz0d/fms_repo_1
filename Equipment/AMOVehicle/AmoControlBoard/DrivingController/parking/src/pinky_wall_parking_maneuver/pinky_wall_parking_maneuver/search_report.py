@@ -49,7 +49,6 @@ class SearchReport:
             self.cmd,
             img=img,
             lines=lines,
-            cars=c.track.pucks(),
             occ=len(c.track.occupied()),
             fp=self.fp,
             end=c.end,
@@ -58,22 +57,21 @@ class SearchReport:
         self.dbg_pub.publish(String(data=to_json(rec)))
 
     def handoff(self):
-        (rx, ry, ryaw), size, cars, occ = (
+        (rx, ry, ryaw), size, occ = (
             self.core.goal()
-        )  # 출발 기준: 칸, 잰 크기, 이웃 차, 물체 격자
+        )  # 출발 기준: 칸, 잰 크기, 물체 격자
         cx, cy, yaw = compose(self.start, (rx, ry, ryaw))  # 출발 기준 -> odom
-        cars = [compose(self.start, (*c, 0.0))[:2] for c in cars]
         occ = [compose(self.start, (*q, 0.0))[:2] for q in occ]
         # 이웃 칸 없는 끝, 덜 본 끝 (칸 좌표)
         ends, unseen = self.core.ends((rx, ry, ryaw), size[0])
         now = self.get_clock().now().to_msg()
-        self.sender.send((cx, cy, yaw), size, cars, now, occ, ends, unseen)
+        self.sender.send((cx, cy, yaw), size, now, occ, ends, unseen)
         h = self.core.hits
         self.get_logger().info(
             f'goal slot ({cx:.3f}, {cy:.3f}, {math.degrees(yaw):.1f} deg, side '
             f'{h[-1].side}), '
             f'from start ({rx:.3f}, {ry:.3f}), length {size[0]:.3f}, '
-            f'width {size[1]:.3f}, cars {len(cars)}, occ {len(occ)}, '
+            f'width {size[1]:.3f}, occ {len(occ)}, '
             f'open ends {list(ends)}, unseen ends {list(unseen)}, {h[-1].src}'
         )
         self.set_phase(

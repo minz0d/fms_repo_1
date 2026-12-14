@@ -1,6 +1,6 @@
 """src/pinky_wall_parking_vision/pinky_wall_parking_vision/map_math.py
 
-선 지도 계산 (파라미터, 자세 곱, 선 좌표 바꾸기, 자세 보정)
+선 지도 계산 (파라미터, 자세 곱, 격자 변환, 선 좌표 바꾸기, 자세 보정)
 
 역할: 선 지도 파라미터 (MapParams), 자세 곱 (compose), 로봇 좌표 선 -> 지도 좌표 (to_map), 선 방향 맞추기 (align),
       이번 영상의 차선 고르기 (lane_of), 차선 관측으로 odom -> 지도 보정 갱신 (corrected) 을 계산한다. (line_map.py
@@ -30,6 +30,17 @@ def compose(a, b):
     """Return pose a o b (x, y, yaw)."""
     c, s = math.cos(a[2]), math.sin(a[2])
     return (a[0] + c * b[0] - s * b[1], a[1] + s * b[0] + c * b[1], a[2] + b[2])
+
+
+def grid_affine(pose, lp, bounds):
+    """Return the 2x3 float32 matrix taking robot ground-grid cells (top_view) of an
+    image taken at map pose (x, y, yaw) to map-grid cells (lp = LineParams).
+    """
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    t = (
+        np.array([[c, -s], [s, c]]) @ [0.0, -lp.side] + pose[:2] - np.array(bounds[::2])
+    ) / lp.res
+    return np.array([[c, -s, t[0]], [s, c, t[1]]], np.float32)
 
 
 def to_map(line, pose):

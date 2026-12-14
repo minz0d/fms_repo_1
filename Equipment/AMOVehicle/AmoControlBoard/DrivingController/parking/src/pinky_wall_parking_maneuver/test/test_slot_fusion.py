@@ -5,17 +5,18 @@
       -0.1) 이동).
       - 나눔 선 두 개: 빈 칸 중심 1 mm, 방향 0.1 deg, 앞뒤 출처 cam
       - 먼 쪽 나눔 선만: near = std (표준 길이), far = cam
-      - 나눔 선 없음, 연석 선 없음: near / far = lidar, curb = std
+      - 나눔 선 없음: 후보 없음 (라이다만으로 칸을 만들지 않음, 12-13 원통 규칙 없앰)
       - 빈 칸에 차가 있으면 그 칸은 후보가 아님. 차선 쪽 선이 없는 곳 (첫 나눔 선 앞) 은 칸이 아님
       - 차선 쪽 선이 없으면 후보 없음
       - 로봇 옆을 지나는 긴 수직 선이 있어도 차선 쪽 선을 고름 (진행 방향과 나란한 선만)
-      - 먼 쪽 나눔 선이 라이다 칸과 5 mm 다르면 카메라 (cam+lidar), 20 mm 다르면 라이다 (lidar(cam mismatch))
+      - 칸 위치는 카메라 나눔 선이 정함 (5·20 mm 옮긴 선 그대로, cam+lidar)
       - 차선 쪽 선이 6 mm 떨어진 긴 조각 + 로봇 쪽 짧은 조각으로 나뉘어도 한 선으로 묶어 빈 칸을 찾음
-      - diag 이유: ok / no lane line / no raw cands / outside lane / car overlap
+      - diag 이유: ok / no lane line / no raw cands / outside lane / occupied
       - 차선 쪽 선과 연석 선 끝을 잇는 기울어진 가짜 선 (시뮬 로그, 약 -23 deg) 이 있어도 차선 쪽 선을 고름
       - 표준 칸 크기 기본값 = 실물 판 (안쪽 230 x 120 + 선 폭 10) 의 선 가운데 간격: 나눔 선 하나로 채운 칸 중심이 맞음
-      - sure (믿을 거리 안에서 본 선) 를 넘기면 나눔 선은 그 선만: 멀리서만 봐 20 mm 어긋난 먼 쪽 나눔 선은 안 쓰고
-        가까이서 본 나눔 선 + 표준 길이로 칸 중심 1 mm 안. sure 에 나눔 선이 없으면 카메라 앞뒤 경계인 후보 없음
+      - sure (믿을 거리 안에서 본 선) 를 넘기면 나눔 선·연석 선은 그 선만: 멀리서만 봐 20 mm 어긋난 먼 쪽 나눔 선,
+        10 mm 가깝게 잰 연석 선은 안 쓰고 가까이서 본 나눔 선 + 표준 길이·표준 폭으로 칸 중심 1 mm 안.
+        sure 에 연석 선이 있어도 폭은 표준 (잰 값은 src 기록). sure 에 나눔 선이 없으면 카메라 앞뒤 경계인 후보 없음
       - pick_along: 세 칸이 모두 비면 차선 방향 순서로 1·2·3 번째 = 앞·가운데·뒤 칸, 4 번째는 없음.
         앞 칸에 물체가 있으면 1 번째 = 가운데 칸
 실행: cd ~/pinky_wall_parking && python3 -m pytest -q
@@ -36,6 +37,7 @@ from slot_fusion_helpers import (
     LANE,
     OFF,
     ROT,
+    cells,
     div,
     err,
     run,
@@ -49,24 +51,28 @@ def test_two_dividers():
     d, a = err(f)
     assert d < 0.001 and a < 0.1 and f.side == 1
     assert abs(f.length - 0.23) < 1e-6 and abs(f.width - 0.12) < 1e-6
-    assert (f.src['near'], f.src['far'], f.src['curb']) == ('cam', 'cam', 'cam')
+    src = (f.src['near'], f.src['far'], f.src['curb'])
+    assert src == ('cam', 'cam', 'std (cam 0.1200)')  # 폭은 표준, 잰 값은 기록
 
 
-def test_dividers_come_from_sure_lines_only():
-    lines = [LANE, CURB, div(0.485), div(0.735)]
-    cars = [to_map(c) for c in CARS]
+def test_dividers_and_curb_come_from_sure_lines_only():
+    # 멀리서만 봐 10 mm 가깝게 잰 연석 선
+    far_curb = seg((0.255, -0.25), (0.945, -0.25))
+    lines = [LANE, far_curb, div(0.485), div(0.735)]
+    occ = cells(CARS)
     robot = to_map((0.3, 0.0)) + (ROT,)
     assert err(run(lines)[0])[0] > 0.005  # 멀리서 본 먼 쪽 나눔 선 (20 mm 어긋남) 을 씀
-    f = fuse(lines, cars, robot, FP, sure=[LANE, div(0.485)])[
+    f = fuse(lines, robot, FP, occ=occ, sure=[LANE, div(0.485)])[
         0
-    ]  # 가까이서 본 것은 앞쪽 나눔 선뿐
-    assert err(f)[0] < 0.001 and (f.src['near'], f.src['far'], f.src['curb']) == (
-        'cam',
-        'std',
-        'cam',
-    )
-    none = fuse(lines, cars, robot, FP, sure=[LANE])  # 가까이서 본 나눔 선 없음
-    assert all('cam' not in (g.src['near'], g.src['far']) for g in none)
+    ]  # 가까이서 본 것은 앞쪽 나눔 선뿐 -> 표준 길이, 표준 폭
+    src = (f.src['near'], f.src['far'], f.src['curb'])
+    assert err(f)[0] < 0.001 and src == ('cam', 'std', 'std')
+    assert abs(f.width - FP.width) < 1e-6
+    g = fuse(lines, robot, FP, occ=occ, sure=[LANE, CURB, div(0.485)])[0]
+    # 가까이서 본 연석 선도 폭에는 안 씀 (기록만)
+    assert g.src['curb'] == 'std (cam 0.1200)' and err(g)[0] < 0.001
+    none = fuse(lines, robot, FP, occ=occ, sure=[LANE])  # 가까이서 본 나눔 선 없음
+    assert none == []
 
 
 def test_far_divider_only_uses_standard_length():
@@ -79,7 +85,7 @@ def test_default_standard_is_the_real_board_line_centre_spacing():
     # 차선, 먼 나눔 선
     lane = seg((0.0, -0.14), (3 * ln, -0.14))
     far = seg((2 * ln, -0.14 - wd), (2 * ln, -0.14))
-    f = fuse([lane, far], [], to_map((0.1, 0.0)) + (ROT,))[
+    f = fuse([lane, far], to_map((0.1, 0.0)) + (ROT,))[
         0
     ]  # 연석 선·앞 나눔 선은 못 봄 = 표준으로 채움
     x, y = to_map((1.5 * ln, -0.14 - wd / 2))
@@ -89,13 +95,8 @@ def test_default_standard_is_the_real_board_line_centre_spacing():
     )
 
 
-def test_no_divider_uses_lidar_gap():
-    f = run([LANE])[0]
-    assert err(f)[0] < 0.001 and (f.src['near'], f.src['far'], f.src['curb']) == (
-        'lidar',
-        'lidar',
-        'std',
-    )
+def test_no_divider_is_no_slot_even_between_objects():
+    assert run([LANE]) == []  # 앞뒤 칸에 물체가 있어도 나눔 선 없이는 칸 없음
 
 
 def test_occupied_and_unlined_slots_rejected():
@@ -117,11 +118,13 @@ def test_lane_follows_heading():
     assert err(f)[0] < 0.001
 
 
-def test_camera_lidar_agreement():
-    near = run([LANE, CURB, div(0.720)])[0]  # 5 mm 차이
-    assert near.src['check'] == 'cam+lidar' and abs(err(near)[0] - 0.005) < 1e-6
-    far = run([LANE, CURB, div(0.735)])[0]  # 20 mm 차이
-    assert far.src['check'] == 'lidar(cam mismatch)' and err(far)[0] < 0.001
+def test_camera_sets_the_slot_position():
+    for shift in (
+        0.005,
+        0.020,
+    ):  # 나눔 선을 옮겨도 그 선이 칸 위치 (라이다는 빈 칸 확인만)
+        f = run([LANE, CURB, div(0.715 + shift)])[0]
+        assert f.src['check'] == 'cam+lidar' and abs(err(f)[0] - shift) < 1e-6
 
 
 def test_split_lane_pieces_are_grouped():
@@ -139,16 +142,11 @@ def test_diag_reasons():
         'along': 0,
         'longest': 0.0,
     }
-    assert (
-        run([LANE], [], diag=d) == []
-        and d['reason'] == 'no raw cands'
-        and (d['divs'], d['cars']) == (0, 0)
+    assert run([LANE], [], diag=d) == [] and (d['reason'], d['divs']) == (
+        'no raw cands',
+        0,
     )
-    assert (
-        abs(d['lane_len'] - 0.69) < 1e-3
-        and abs(d['lane_deg']) < 0.1
-        and d['car_t'] == []
-    )
+    assert abs(d['lane_len'] - 0.69) < 1e-3 and abs(d['lane_deg']) < 0.1
     ends = [to_map((0.255, -0.14)), to_map((0.945, -0.14))]  # 차선 쪽 선 끝점 (지도)
     assert all(
         abs(p[i] - q[i] * 1000) <= 1
@@ -161,9 +159,7 @@ def test_diag_reasons():
     assert (
         run([LANE, CURB, div(0.485), div(0.715)], CARS + [EMPTY], diag=d) == []
     )  # 칸마다 차
-    assert (
-        d['reason'] == 'car overlap' and d['in_lane'] > 0 and d['car_t'] == [60, 60, 60]
-    )  # 띠 가운데 (폭 120 mm)
+    assert d['reason'] == 'occupied' and d['in_lane'] > 0
 
 
 def test_slanted_fake_line_is_not_lane():
@@ -179,9 +175,7 @@ def test_pick_along_counts_free_slots_in_lane_order():
     robot = to_map((0.3, 0.0)) + (ROT,)
 
     def along(occ, n):
-        f = pick_along(
-            fuse(lines, [], robot, occ=occ), n, 'cam+lidar'
-        )  # 칸 중심 (장면 x)
+        f = pick_along(fuse(lines, robot, occ=occ), n, 'cam+lidar')  # 칸 중심 (장면 x)
         return f and math.cos(ROT) * (f.cx - OFF[0]) + math.sin(ROT) * (f.cy - OFF[1])
 
     free = [to_map((2.0, 2.0))]  # 칸 밖의 라이다 점 (세 칸 모두 빔)

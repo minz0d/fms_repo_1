@@ -53,7 +53,7 @@ def test_unseen_bits_travel_with_goal():
     wire, got = Wire(), []
     box = GoalInbox(wire, lambda pose, t: got.append(t))
     GoalSender(wire).send(
-        (0.5, -0.2, 0.0), (0.23, 0.12), [], Time(sec=1), ends=(1,), unseen=(-1,)
+        (0.5, -0.2, 0.0), (0.23, 0.12), Time(sec=1), ends=(1,), unseen=(-1,)
     )
     assert box.ends[got[-1]] == (1,) and box.unseen[got[-1]] == (-1,)
 
@@ -84,7 +84,7 @@ def run_plan(monkeypatch, unseen):
         op=None,
         now=lambda: 0.0,
         get_logger=lambda: logs,
-        set_phase=lambda phase: calls.append(phase),
+        plan_done=lambda job: calls.append('READY' if node.gears else 'FAIL'),
     )
     node.plan_from = lambda *a: ParallelSteps.plan_from(node, *a)
     ParallelSteps.plan(node, [])

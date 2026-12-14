@@ -60,7 +60,6 @@ def test_record_roundtrip_and_best_index():
             hits=3,
             spread=0.0042,
             diag={'reason': 'ok', 'cands': 2},
-            cars=[(0.1, -0.2), (0.95, -0.21)],
             occ=40,
             fp=FusionParams(),
         )
@@ -82,11 +81,7 @@ def test_record_roundtrip_and_best_index():
         'src': SRC,
     }
     assert rec['lane'] == [[0.1, -0.14], [0.6, -0.14]]  # 가까운 차선 쪽 선 (연석 아님)
-    assert (
-        rec['cars'] == [[0.1, -0.2], [0.95, -0.21]]
-        and rec['occ'] == 40
-        and rec['pose'][2] == 0.01
-    )
+    assert 'cars' not in rec and rec['occ'] == 40 and rec['pose'][2] == 0.01
     assert rec['diag'] == {'reason': 'ok', 'cands': '2'} and len(rec['lines']) == 2
 
 

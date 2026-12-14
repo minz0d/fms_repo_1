@@ -57,12 +57,18 @@ class ParallelInputs:
             self.view.update(pts, sensor[:2])  # 모양 무관 물체 격자
 
     def on_start(self, request, response, goal_t=None):
-        if self.odom is None or self.phase in ('OBSERVE', 'PLAN', 'DRIVE', 'ALIGN'):
+        if self.odom is None or self.phase in (
+            'OBSERVE',
+            'PLAN',
+            'READY',
+            'DRIVE',
+            'ALIGN',
+        ):
             response.success = False
             response.message = f'busy or no odom ({self.phase})'
             return response
         self.t0, self.aligns, self.intr, self.guard.paused = self.now(), 0, 0.0, None
-        self.view = LidarView(self.op)
+        self.view = LidarView()
         self.sp, self.goal_t = self.sp0, goal_t  # goal 시각 (없음 = 실험 칸)
         self.set_phase('OBSERVE')
         response.success, response.message = True, 'started'
@@ -72,7 +78,7 @@ class ParallelInputs:
         self.slot = Slot(*pose, self.slot.side)  # 칸 중심·방향 (odom)
         res = self.on_start(
             None, Trigger.Response(), t
-        )  # 크기·이웃 차는 같은 시각의 inbox
+        )  # 크기·물체 격자는 같은 시각의 inbox
         self.get_logger().info(
             f'goal ({pose[0]:.3f}, {pose[1]:.3f}, {math.degrees(pose[2]):.1f} '
             f'deg): {res.message}'
