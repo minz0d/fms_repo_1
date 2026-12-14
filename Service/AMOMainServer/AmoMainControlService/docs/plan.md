@@ -152,8 +152,9 @@ cd ../../.. && uv run python tests/repository/check_tree.py
   service); `adapters/ros` with `RclpyBus` (one context, node and executor thread per
   domain), `RosVehicleLink` and `FakePinky`; `AMO_ROS_DOMAINS` turns it on. The link
   code is tested without ROS on `MemoryBus` (4 domains, taxi flow, loss, reordering,
-  restart, duplicates, expiry). Not yet run on real rclpy: no ROS 2 in the
-  environment where it was written; `tests/ros/test_rclpy_link.py` runs where it is.
+  restart, duplicates, expiry). On real rclpy (classroom laptop, Jazzy, domain 77,
+  2026-12-14): amo_msgs built with colcon and `tests/ros/test_rclpy_link.py` passed
+  (register, status, STOP / RESUME with results and events over DDS).
   Commands sent before a vehicle's first report of its new epoch wait in the link,
   so the vehicle agent must publish a status right after registering. Signals
   (domain 16, IF-11) and IF-06 are not part of this stage. A waiting ride is now

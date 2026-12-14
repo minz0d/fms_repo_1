@@ -93,7 +93,7 @@ python -m amo_main_control.adapters.ros.fake_pinky --domain 31 --vehicle-no PINK
 검증 결과(2026-12-14, 시뮬레이션만):
 
 - ROS 없이 같은 링크 코드를 `MemoryBus`로 돌린 테스트 14개 통과(`tests/ros/test_ros_link.py`): 도메인 4개 등록, 택시 운행 끝에서 끝까지, 운영자 정지·재개, 등록 중 보낸 명령 보관, 명령 유실 후 다른 차량 재배차, 토픽 간 순서 뒤바뀜, 늦게 온 status, 차량 재시작(새 epoch, 이전 명령 만료, 재시작 승인 대기), 같은 명령 중복, 만료 명령 거절, 미등록 차량·잘못된 상태 거절, 잘못된 값 보고.
-- 실제 rclpy 위 테스트(`tests/ros/test_rclpy_link.py`)는 ROS 2와 `amo_msgs`가 있는 곳에서만 돈다. **이 환경에는 ROS 2가 없어 아직 실행하지 못했다.**
+- 실제 rclpy 위 테스트(`tests/ros/test_rclpy_link.py`) 통과(2026-12-14, 강의실 Ubuntu 노트북, ROS 2 Jazzy, domain 77): `amo_msgs` colcon 빌드, 등록 서비스, 상태 보고, 정지·재개 명령과 결과·사건이 실제 DDS로 오갔다. ROS 2와 `amo_msgs`가 있는 곳에서만 돈다(`uv venv --python /usr/bin/python3.12 --system-site-packages`로 만든 환경에서 `source` 후 `uv run python -m pytest tests/ros/test_rclpy_link.py`).
 - 실제 Pinky 쪽 연결 프로그램(`amo_vehicle_agent`, KC-152)은 아직 없다. 차량 모션은 이 단계에서 다루지 않는다.
 
 ### DB와 함께
