@@ -44,13 +44,15 @@ class RouteTest(unittest.TestCase):
         r = self.route('S4', 'S3')  # Round the loop, then west road and left turn.
         kinds = [m.kind for m in r.maneuvers]
         self.assertIn('left', kinds)
-        self.assertEqual([line for _, line in crossings(r, self.graph)], ['SL-W'])
+        lines = crossings(r, self.graph)  # The east yield line, then the signal.
+        self.assertEqual([line for _, line in lines], ['YL-E', 'SL-W'])
         left = next(m for m in r.maneuvers if m.kind == 'left')
-        self.assertAlmostEqual(left.at_m, crossings(r, self.graph)[0][0], delta=0.01)
+        self.assertAlmostEqual(left.at_m, lines[1][0], delta=0.01)
 
     def test_closed_lane_is_avoided_by_changing_lane(self) -> None:
-        r = self.route('S2', 'S3', frozenset({'top_in_b'}))
-        self.assertNotIn('top_in_b', [leg.lane for leg in r.legs])
+        closed = frozenset({'right_in_b'})
+        r = plan(self.graph, ('right_in_a', 0.02), ('right_in_c', 0.33), closed)
+        self.assertNotIn('right_in_b', [leg.lane for leg in r.legs])
         kinds = [m.kind for m in r.maneuvers]
         self.assertIn('change_left', kinds)
         self.assertIn('change_right', kinds)
@@ -61,23 +63,23 @@ class RouteTest(unittest.TestCase):
 
     def test_locate_respects_heading(self) -> None:
         # The middle of the west road: eastbound below, westbound above.
-        lane, _, _ = self.graph.locate((0.8, 1.0225), heading=math.pi)
+        lane, _, _ = self.graph.locate((0.8, 1.015), heading=math.pi)
         self.assertEqual(lane, 'w_wb_b')
-        lane, _, _ = self.graph.locate((0.8, 0.8275), heading=0.0)
+        lane, _, _ = self.graph.locate((0.8, 0.82), heading=0.0)
         self.assertEqual(lane, 'w_eb')
 
     def test_held_start_changes_lane_later(self) -> None:
         start, goal = ('left_in_b', 0.1), ('left_out_d', 0.35)
         held = plan(self.graph, start, goal, change_at_start=False)
         self.assertEqual(held.maneuvers[0].kind, 'change_left')
-        self.assertGreater(held.maneuvers[0].at_m, 0.5)
+        self.assertGreater(held.maneuvers[0].at_m, 0.2)  # In the next lanelet.
 
     def test_via_points_are_visited_in_order(self) -> None:
         stops = [('top_in_a', 0.05), ('x_n_w', 0.2), ('top_in_a', 0.3), ('e_eb', 0.2)]
         r = plan_via(self.graph, stops)
         kinds = [m.kind for m in r.maneuvers]
         self.assertLess(kinds.index('right'), kinds.index('left'))
-        self.assertEqual([x for _, x in crossings(r, self.graph)], ['SL-N'])
+        self.assertEqual([x for _, x in crossings(r, self.graph)], ['SL-N', 'YL-W'])
         gaps = [math.dist(p, q) for p, q in zip(r.points, r.points[1:], strict=False)]
         self.assertLess(max(gaps), 0.4)
 
@@ -88,22 +90,25 @@ class RouteTest(unittest.TestCase):
         with self.assertRaises(NoRoute):
             change_now(self.graph, ('top_out_b', 0.1), 'left', ('top_in_c', 0.1))
 
-    def test_only_cargo_routes_use_the_unloading_yard(self) -> None:
-        yard = self.graph.cargo_lanes
-        self.assertEqual(
-            yard, {'yard_in', 'yard_align', 'yard_dock', 'yard_leave', 'yard_out'}
-        )
-        through = plan(self.graph, ('right_out_a', 0.1), ('left_out_d', 0.1))
-        self.assertFalse(yard & {leg.lane for leg in through.legs})
-        unload = plan(
-            self.graph, ('right_out_a', 0.1), self.graph.access('CARGO_UNLOAD')
-        )
-        self.assertEqual(
-            [leg.lane for leg in unload.legs][-4:],
-            ['right_out_b', 'yard_in', 'yard_align', 'yard_dock'],
-        )
-        out = plan(self.graph, ('yard_dock', 0.2), ('left_out_d', 0.1))
-        self.assertIn('yard_out', [leg.lane for leg in out.legs])
+    def test_every_stop_reaches_every_other_stop(self) -> None:
+        self.assertEqual(self.graph.cargo_lanes, frozenset())  # No cargo yard.
+        stops = [*(f'S{n}' for n in range(1, 13)), 'DEPOT']
+        for a in stops:
+            for b in stops:
+                if a != b:
+                    r = plan(self.graph, self.graph.access(a), self.graph.access(b))
+                    self.assertGreater(r.length, 0.0, f'{a}->{b}')
+
+    def test_stop_order_changes_the_route_length(self) -> None:
+        """Dispatch has real choices: the nearest stop is not the same for all."""
+
+        def length(a: str, b: str) -> float:
+            return plan(self.graph, self.graph.access(a), self.graph.access(b)).length
+
+        self.assertLess(length('S5', 'S6'), length('S5', 'S2'))
+        self.assertNotAlmostEqual(length('S1', 'S4'), length('S4', 'S1'), places=1)
+        self.assertLess(length('S8', 'DEPOT'), 1.0)  # The depot gate is on the way.
+        self.assertGreater(length('S1', 'DEPOT'), 5.0)  # Nearly a full loop.
 
 
 if __name__ == '__main__':

@@ -95,6 +95,7 @@ def to_dict() -> dict:
             {
                 'id': i,
                 'kind': kind,
+                'name': feat.NAMES.get(i),
                 'point': pt(p),
                 'lanelet': lane,
                 'polygon': pts(feat.AREAS[i]) if i in feat.AREAS else None,

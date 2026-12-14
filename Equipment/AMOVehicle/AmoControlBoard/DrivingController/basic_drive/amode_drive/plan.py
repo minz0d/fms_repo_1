@@ -18,7 +18,6 @@ from amode_drive.geometry import Point, Polyline, crossing
 
 STEP_M = 0.01  # Path sample spacing.
 MAP_ONLY_ROADS = frozenset({'junction', 'link'})
-YARD_TURNS = frozenset({'yard_in', 'yard_out'})  # Guide lines only on some prints.
 MAP_ONLY_MANEUVERS: frozenset[str] = frozenset()  # e.g. {'merge', 'split'}
 CHANGE_MARGIN_M = 0.08  # Map guidance before and after a lane change.
 PRE_M = 0.15  # The drift starts this much before the graph's change point,
@@ -173,9 +172,7 @@ class DrivePlan:
         for d0, d1, lane_id in zip(self._mark_d, ends, self._mark_lane, strict=True):
             lane = graph.lanes.get(lane_id)
             if lane and (
-                lane.road in MAP_ONLY_ROADS
-                or lane.maneuver in MAP_ONLY_MANEUVERS
-                or lane.id in YARD_TURNS
+                lane.road in MAP_ONLY_ROADS or lane.maneuver in MAP_ONLY_MANEUVERS
             ):
                 spans.append((d0 - 0.02, d1 + 0.02))
         return sorted(spans)

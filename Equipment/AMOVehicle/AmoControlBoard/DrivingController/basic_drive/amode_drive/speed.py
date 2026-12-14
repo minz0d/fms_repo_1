@@ -44,8 +44,10 @@ class Speeds:
         fresh = s.t - s.heads_t <= STALE_S
         mode = self.config.gate_mode
         auto = 'signal' if fresh else 'stop_and_go'
-        self.rule.mode = auto if mode == 'auto' else mode
+        base = auto if mode == 'auto' else mode
         for g in plan.gates:
+            # A yield line (no signal head) is always stop, look, then go.
+            self.rule.mode = base if g.signal else 'stop_and_go'
             to_line = g.at - d
             if to_line < lim.half_length - 0.01 or to_line > 1.5:
                 continue

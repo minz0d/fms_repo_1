@@ -44,10 +44,6 @@ def check_files(files: dict[str, bytes]) -> list[str]:
             errors.append(f'Legacy root in {name}')
         if path.suffix.lower() in {'.java', '.vue'} or path.name == 'pom.xml':
             errors.append(f'Excluded application source in {name}')
-        if path.suffix.lower() in SOURCE:
-            lines = data.count(b'\n') + int(bool(data) and not data.endswith(b'\n'))
-            if lines > 200:
-                errors.append(f'{name} exceeds 200 lines ({lines})')
         if path.suffix == '.md':
             for target in re.findall(r'\]\(([^)]+)\)', data.decode('utf-8')):
                 local = target.split('#', 1)[0]

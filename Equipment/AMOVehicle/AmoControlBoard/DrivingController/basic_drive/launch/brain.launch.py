@@ -27,14 +27,17 @@ ARGS = {
     'udp_port': ('47000', 'UDP port of the camera stream'),
     'vision': ('true', 'Start the vision stack here'),
     'scan_yaw': ('0.0', 'LiDAR yaw on the robot (rad); pi if mounted backwards'),
+    'ai_results': ('true', 'Take traffic lights and speed signs from the AI PC'),
+    'ai_port': ('8080', 'HTTP port the AI PC posts /vision/results to'),
+    'signal_head': ('TL-W', 'Signal head the light seen by the AI PC stands for'),
 }
 
 
-def node(module: str, params: dict) -> ExecuteProcess:
+def node(module: str, params: dict, condition=None) -> ExecuteProcess:
     cmd = ['python3', '-m', f'amode_drive.ros.{module}', '--ros-args']
     for key, value in params.items():
         cmd += ['-p', [f'{key}:=', value]]
-    return ExecuteProcess(cmd=cmd, output='screen', name=module)
+    return ExecuteProcess(cmd=cmd, output='screen', name=module, condition=condition)
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -67,6 +70,12 @@ def generate_launch_description() -> LaunchDescription:
             ),  # fmt: skip
             vision,
             node('camera_receiver', {'vehicle': v, 'port': Arg('udp_port')}),
+            node('stopline_node', {'vehicle': v, 'calibration': Arg('calibration')}),
+            node(
+                'vision_bridge',
+                {'port': Arg('ai_port'), 'head': Arg('signal_head')},
+                IfCondition(Arg('ai_results')),
+            ),
             node(
                 'brain_node',
                 {

@@ -23,7 +23,7 @@ class Limits:
     yaw_rate: float = 0.68
     creep: float = 0.015  # Slowest useful speed while closing on a target.
     half_length: float = 0.073  # Base origin to front bumper.
-    line_gap: float = 0.03  # Front bumper to stop line when stopped.
+    line_gap: float = 0.01  # Front bumper to stop line when stopped.
     follow_gap: float = 0.10  # Bumper to bumper when stopped behind a vehicle.
     pass_gap: float = 0.28  # Behind a slow vehicle that may be overtaken.
     k_offset: float = 100.0  # 1/m^2, sideways error gain (per metre driven).

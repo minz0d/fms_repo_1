@@ -9,13 +9,16 @@ lines to lay; the map has the lane centres between them.
     T2 stop line, then a right or a left turn
     T3 speed signs (30 zone) and a signal stop line on one 1.2 m straight
     T4 two lanes: lane change (skill 4), with boxes as cars (skill 5)
+    X  the board's crossing from the west: stop line, the measured right and
+       left turns (amode_drive.junction.TURNS), signal TL-W
 """
 
 from __future__ import annotations
 
 import math
 
-from amode_drive.geometry import Point
+from amode_drive.geometry import Point, offset
+from amode_drive.junction import TURNS
 from amode_drive.plan import DriveMap
 
 HALF = 0.0975  # Half lane width.
@@ -35,16 +38,6 @@ def _arc(c: Point, r: float, a0: float, a1: float) -> list[Point]:
     return [(c[0] + r * math.cos(t), c[1] + r * math.sin(t)) for t in angles]
 
 
-def _offset(pts: list[Point], d: float) -> list[Point]:
-    """Polyline shifted d to the left of its direction."""
-    out = []
-    for i, p in enumerate(pts):
-        a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
-        n = math.dist(a, b) or 1.0
-        out.append((p[0] - (b[1] - a[1]) / n * d, p[1] + (b[0] - a[0]) / n * d))
-    return out
-
-
 def _lane(lane_id, pts, nxt=(), road='test', move='lane', zone='city_50', **change):
     return {'id': lane_id, 'road': road, 'maneuver': move, 'speed_zone': zone,
             'access': 'all', 'successors': list(nxt),
@@ -60,7 +53,7 @@ def _doc(key, lanes, lines=(), signals=(), signs=()):
 
 
 def _edges(pts):
-    return [('solid', _offset(pts, HALF)), ('solid', _offset(pts, -HALF))]
+    return [('solid', offset(pts, HALF)), ('solid', offset(pts, -HALF))]
 
 
 def _stop(x, y, lanes):
@@ -92,7 +85,7 @@ def t2():
     sig = {'id': 'TL', 'stop_line': 'SL', 'head': [1.05, 1.1],
            'green_phase': 'NORTH_GREEN', 'yellow_phase': 'NORTH_YELLOW'}  # fmt: skip
     tape = [*_edges(app), ('stop', stop['points']), *_edges(r_out), *_edges(l_out)]
-    tape += [('dotted', _offset(p, s)) for p in (right, left) for s in (HALF, -HALF)]
+    tape += [('dotted', offset(p, s)) for p in (right, left) for s in (HALF, -HALF)]
     return _doc('T2', lanes, [stop], [sig]), tape
 
 
@@ -128,12 +121,31 @@ def t4():
     return _doc('T4', lanes), tape
 
 
-BUILD = {'T1': t1, 'T2': t2, 'T3': t3, 'T4': t4}
+def x():
+    app = _line((0.8, 0.0), (0.8, 0.7))
+    lanes, tape = [_lane('in', app, ('right', 'left'))], [*_edges(app)]
+    for turn, side in (('right', 1.0), ('left', -1.0)):
+        r, lead = TURNS[turn].radius, TURNS[turn].lead_m
+        c = (0.8 + side * r, 0.7 + lead)
+        arc = _arc(c, r, 90 + side * 90, 90)
+        out = _line((c[0], c[1] + r), (c[0] + side * 0.45, c[1] + r))
+        pts = [*_line((0.8, 0.7), (0.8, 0.7 + lead)), *arc[1:]]
+        lanes += [_lane(turn, pts, (f'{turn}_out',), 'junction', turn),
+                  _lane(f'{turn}_out', out)]  # fmt: skip
+        tape += _edges(out)
+    stop = {**_stop(0.8, 0.7, ['right', 'left']), 'signal': 'TL-W'}
+    sig = {'id': 'TL-W', 'stop_line': 'SL', 'head': [1.1, 1.1],
+           'green_phase': 'EAST_GREEN', 'yellow_phase': 'EAST_YELLOW'}  # fmt: skip
+    return _doc('X', lanes, [stop], [sig]), [*tape, ('stop', stop['points'])]
+
+
+BUILD = {'T1': t1, 'T2': t2, 'T3': t3, 'T4': t4, 'X': x}
 TITLES = {
     'T1': 'Lane keeping: 0.8 m straight, right bend (radius 0.4 m), 0.7 m straight',
     'T2': 'Stop line, then right turn (radius 0.25 m) or left turn (0.45 m)',
     'T3': 'Speed signs: 30 zone from 0.3 to 0.9 m, signal stop line at 1.2 m',
     'T4': 'Two lanes, 1.6 m: lane change; boxes as cars for skill 5',
+    'X': "The board's crossing: stop line, measured right and left turns",
 }
 
 
@@ -147,8 +159,9 @@ def tape(key: str) -> list[tuple[str, list[Point]]]:
 
 def prepare(scenario, doc: dict | None = None):
     """(map, ego stops, actor stops) for a scenario, on its test road if any."""
-    if scenario.road:
-        dmap = road_map(scenario.road)
+    road = scenario.road.removeprefix('vision').lstrip(':')  # LK: road to place.
+    if road:
+        dmap = road_map(road)
     else:
         if doc is None:
             from amode_map.export import to_dict

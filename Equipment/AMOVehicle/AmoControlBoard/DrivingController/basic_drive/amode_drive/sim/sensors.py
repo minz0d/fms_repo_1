@@ -11,7 +11,7 @@ from amode_drive.plan import DriveMap
 
 LENGTH, WIDTH = 0.146, 0.12
 VISION_ROADS = frozenset({'loop_top', 'loop_left', 'loop_right', 'loop_bottom'})
-VISION_ROADS |= {'loop_corner', 'road_w', 'road_n', 'road_e', 'yard'}
+VISION_ROADS |= {'loop_corner', 'road_w', 'road_n', 'road_e', 'test', 'depot'}
 
 
 @dataclass(slots=True)

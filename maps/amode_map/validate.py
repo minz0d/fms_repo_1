@@ -18,7 +18,7 @@ JOIN_GAP = 2.0  # largest gap between a lanelet and its successor (mm)
 CLEARANCE = 150.0  # lane centre to any prop, pole or building (mm)
 SIGNAL_RANGE = (550.0, 800.0)  # camera detection band for signal heads (mm)
 LOOK_BACK = 200.0  # the head must also be in range this far before the line
-KNOWN_TIGHT: frozenset[str] = frozenset()
+KNOWN_TIGHT = frozenset({'depot_in', 'depot_out'})  # 150 mm, driven on a laid path
 
 
 @dataclass

@@ -67,3 +67,55 @@ class FramesTest(unittest.TestCase):
         self.assertTrue(watch.synced())
         watch.add(0, 2_000_000_000)
         self.assertFalse(watch.synced())
+
+
+class SeenLaneTest(unittest.TestCase):
+    """The lane centre from a vision LaneObservation (simulated messages)."""
+
+    def _msg(self, left=(), right=(), centre=()):
+        from types import SimpleNamespace as N
+
+        def curve(pts):
+            return N(valid=len(pts) >= 3, points=[N(x=x, y=y) for x, y in pts])
+
+        return N(valid=bool(centre), lane_width_m=0.18, centerline=curve(centre),
+                 left_boundary=curve(left), right_boundary=curve(right))  # fmt: skip
+
+    def test_centre_line_when_seen(self) -> None:
+        from amode_drive.ros.convert import _centre
+
+        pts = [(0.2 + 0.05 * i, 0.01) for i in range(5)]
+        self.assertEqual(_centre(self._msg(centre=pts)), pts)
+
+    def test_one_boundary_is_shifted_into_the_lane(self) -> None:
+        from amode_drive.ros.convert import _centre
+
+        line = [(0.2 + 0.05 * i, 0.09) for i in range(5)]  # Left line only.
+        got = _centre(self._msg(left=line))
+        self.assertAlmostEqual(got[0][1], 0.0, places=6)
+        line = [(0.2 + 0.05 * i, -0.09) for i in range(5)]  # Right line only.
+        got = _centre(self._msg(right=line))
+        self.assertAlmostEqual(got[0][1], 0.0, places=6)
+        self.assertIsNone(_centre(self._msg()))
+
+    def test_a_mislabelled_line_still_gives_the_centre(self) -> None:
+        from amode_drive.ros.convert import _centre
+
+        # The outer (left) line of a right-hand corner, labelled "right".
+        r = 0.4
+        line = [(r * math.sin(a), r * math.cos(a) - r + 0.09)
+                for a in (0.45 + 0.05 * i for i in range(6))]  # fmt: skip
+        got = _centre(self._msg(right=line))
+        self.assertLess(abs(got[0][1] - (line[0][1] - 0.09)), 0.02)
+
+    def test_a_line_across_the_way_puts_the_centre_on_the_robot_side(self) -> None:
+        from amode_drive.ros.convert import _centre
+
+        # Deep in a right-hand corner: the outer line runs across ahead.
+        line = [(0.25 + 0.03 * i, 0.12 - 0.06 * i) for i in range(6)]
+        for label in ('left', 'right'):
+            got = _centre(self._msg(**{label: line}))
+            nearer = [
+                math.hypot(*p) < math.hypot(*q) for p, q in zip(got, line, strict=True)
+            ]
+            self.assertTrue(all(nearer), label)

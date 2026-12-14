@@ -12,7 +12,7 @@ from amo_admin.ui.map_layers import LAYERS
 
 def test_package_map_has_lanes_signals_and_stops() -> None:
     road = load()
-    assert road.map_id == 'amode-f17'
+    assert road.map_id == 'amode-g3'
     assert road.board == (2.44, 2.225)
     assert {s.id for s in road.signals} == {'TL-W', 'TL-N', 'TL-E'}
     assert {'S1', 'S2', 'S3', 'S4', 'DEPOT'} <= road.place_points().keys()

@@ -6,7 +6,7 @@ import bisect
 import math
 from collections import deque
 
-from amode_drive.geometry import Point, Pose, apply_all
+from amode_drive.geometry import Point, Pose, apply_all, offset
 
 
 def yaw_of(q) -> float:
@@ -70,6 +70,43 @@ def to_odom(
     return apply_all(base_pose, pts)
 
 
+def _centre(msg) -> list[Point] | None:
+    """Lane centre of a LocalPath, or of a LaneObservation: its centerline, or
+    one boundary shifted half a lane width in (a corner hides the other)."""
+    if not hasattr(msg, 'centerline'):
+        ok = msg.valid and len(msg.points) >= 3
+        return [xy(q) for q in msg.points] if ok else None
+    if msg.centerline.valid and len(msg.centerline.points) >= 3:
+        return [xy(q) for q in msg.centerline.points]
+    half = (msg.lane_width_m or 0.19) / 2
+    for side in (msg.left_boundary, msg.right_boundary):
+        if side.valid and len(side.points) >= 3:
+            # Its left/right label is unsure in a corner. The robot is in the
+            # lane, so the lane centre lies on the robot's side of the line.
+            line = [xy(q) for q in side.points]
+            return offset(line, half if _robot_left_of(line) else -half)
+    return None
+
+
+def _robot_left_of(line: list[Point]) -> bool:
+    """Whether the robot (base origin) is left of the line's direction, at
+    the line point nearest to it."""
+    i = min(range(len(line)), key=lambda k: math.hypot(*line[k]))
+    (ax, ay), (bx, by) = line[max(i - 1, 0)], line[min(i + 1, len(line) - 1)]
+    return (bx - ax) * (0.0 - ay) - (by - ay) * (0.0 - ax) > 0.0
+
+
+def lane_points(msg, odom: OdomHistory, base_frame: str, odom_frame: str):
+    """Odom frame lane centre (see _centre); None when there is none."""
+    pts = _centre(msg)
+    if pts is None:
+        return None
+    frame = msg.header.frame_id.lstrip('/')
+    frame = 'base' if frame.endswith(base_frame) else frame
+    base = odom.at(stamp_s(msg.header.stamp))
+    return to_odom(pts, frame, odom_frame, base)
+
+
 def path_msg(pts: list[Point], frame: str, stamp):
     """nav_msgs/Path through the points (orientation left at identity)."""
     from geometry_msgs.msg import PoseStamped
@@ -84,3 +121,16 @@ def path_msg(pts: list[Point], frame: str, stamp):
         ps.pose.orientation.w = 1.0
         msg.poses.append(ps)
     return msg
+
+
+def lane_subscriptions(node, topic: str, seen_topic: str) -> None:
+    """node.on_lane gets the vision stack's local path, node.on_seen its lane."""
+    try:
+        from amode_vision_msgs.msg import LaneObservation, LocalPath
+    except ImportError:
+        node.get_logger().error('amode_vision_msgs missing: map-only driving')
+        return
+    from rclpy.qos import qos_profile_sensor_data as sd  # Vision is best effort.
+
+    node.create_subscription(LocalPath, topic, node.on_lane, sd)
+    node.create_subscription(LaneObservation, seen_topic, node.on_seen, sd)
