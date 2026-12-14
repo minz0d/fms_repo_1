@@ -90,6 +90,19 @@ python -m amo_main_control.adapters.ros.fake_pinky --domain 30 --vehicle-no PINK
 python -m amo_main_control.adapters.ros.fake_pinky --domain 31 --vehicle-no PINKY-02
 ```
 
+호출과 탑승 확인은 관제 TCP 포트에 직원 계정으로 넣는다. 고객 앱(IF-01)과 비전 탑승 확인(SR-009)이 아직 연결되지 않아서다.
+
+```bash
+export AMO_FMS_EMAIL=admin@amo.local         # 비밀번호는 물어보거나 AMO_FMS_PASSWORD
+uv run amo-fms ride S8 S2                    # 호출 접수 (응답의 requestId)
+uv run amo-fms status                        # 차량과 호출 상태
+uv run amo-fms board 5                       # "출발": 탑승 확인
+uv run amo-fms alight 5                      # 하차 확인
+uv run amo-fms cancel 5 | stop 1 | resume 1 | approve 1 | recall 1
+```
+
+실제 Pinky 쪽은 `basic_drive`의 차량 에이전트(`amode_drive/ros/vehicle_agent.py`)가 맡는다.
+
 검증 결과(2026-12-14, 시뮬레이션만):
 
 - ROS 없이 같은 링크 코드를 `MemoryBus`로 돌린 테스트 14개 통과(`tests/ros/test_ros_link.py`): 도메인 4개 등록, 택시 운행 끝에서 끝까지, 운영자 정지·재개, 등록 중 보낸 명령 보관, 명령 유실 후 다른 차량 재배차, 토픽 간 순서 뒤바뀜, 늦게 온 status, 차량 재시작(새 epoch, 이전 명령 만료, 재시작 승인 대기), 같은 명령 중복, 만료 명령 거절, 미등록 차량·잘못된 상태 거절, 잘못된 값 보고.

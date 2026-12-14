@@ -8,6 +8,7 @@ the link with a log line: guessing a state would be worse than losing one report
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 
 from amo_main_control.adapters.ros.msgs import Types
@@ -111,7 +112,12 @@ def event_report(msg) -> VehicleEventReport:
 
 
 def status_report(msg) -> VehicleStatusReport:
-    """The status carries a percent; the FMS keeps volts (Pinky's own scale)."""
+    """The status carries a percent; the FMS keeps volts (Pinky's own scale).
+
+    NaN means the vehicle has no reading yet: 0 V, which the battery filter
+    skips, so the level stays UNKNOWN and the vehicle is not dispatched.
+    """
+    pct = float(msg.battery_pct)
     return VehicleStatusReport(
         vehicle_id=int(msg.vehicle_id),
         epoch=msg.epoch,
@@ -121,7 +127,7 @@ def status_report(msg) -> VehicleStatusReport:
         y_m=float(msg.y_m),
         yaw_rad=float(msg.yaw_rad),
         speed_mps=float(msg.speed_mps),
-        battery_v=voltage_of(float(msg.battery_pct), _BATTERY_CURVE),
+        battery_v=voltage_of(pct, _BATTERY_CURVE) if math.isfinite(pct) else 0.0,
         stop_reason=_enum(StopReason, msg.stop_reason, 'stop_reason', StopReason.NONE),
     )
 

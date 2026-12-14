@@ -42,4 +42,4 @@ source install/setup.bash
 ros2 interface show amo_msgs/msg/VehicleCommand
 ```
 
-관제 쪽 사용 예는 `Service/AMOMainServer/AmoMainControlService/amo_main_control/adapters/ros/`, 차량 쪽이 지켜야 할 동작의 예는 같은 폴더의 `fake_pinky.py`다.
+관제 쪽은 `Service/AMOMainServer/AmoMainControlService/amo_main_control/adapters/ros/`, 차량 쪽은 `Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive/amode_drive/ros/vehicle_agent.py`(실제 Pinky, KC-152)와 관제 폴더의 `fake_pinky.py`(시험용)다.

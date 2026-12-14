@@ -306,6 +306,8 @@ def test_wire_round_trip_of_times_and_battery() -> None:
     status = msgs.VehicleStatus(vehicle_id=1, epoch='e', seq=1, state='IDLE')
     status.battery_pct = 50.0
     assert wire.status_report(status).battery_v == pytest.approx(7.2)
+    status.battery_pct = float('nan')  # No reading yet.
+    assert wire.status_report(status).battery_v == 0.0
 
 
 def _wire_command(command):
