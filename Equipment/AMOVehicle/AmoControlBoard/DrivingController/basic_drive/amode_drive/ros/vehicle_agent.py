@@ -6,11 +6,13 @@ machine where amo_msgs is built and sourced:
     source /opt/ros/jazzy/setup.bash && source ~/amo_ws/install/setup.bash
     export ROS_DOMAIN_ID=30 PYTHONPATH=<basic_drive>:<repo>/maps:$PYTHONPATH
     python3 -m amode_drive.ros.vehicle_agent --ros-args \\
-        -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_topic:=/battery_state
+        -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_topic:=/battery/voltage
 
 Topics: Main Control's /amo/vehicle_{id}/cmd|cmd_result|event|status and
 /amo/register; the brain's /amode/mission (out) and /amode/drive_status (in).
-Battery from sensor_msgs/BatteryState on `battery_topic`, or `battery_fixed_pct`
+Battery from `battery_topic` (std_msgs/Float32 volts when the name ends in
+/voltage, as the Pinky bringup publishes, else sensor_msgs/BatteryState), or
+`battery_fixed_pct`
 set by the operator for a test. The logic is amode_drive.vehicle_agent.
 """
 
@@ -99,15 +101,25 @@ class AgentNode(Node):
             self.get_logger().warning(f'battery fixed at {fixed:.0f} % (test only)')
         self.create_subscription(String, '/amode/drive_status', self._on_drive, 10)
         if p['battery_topic']:
+            self._subscribe_battery(p['battery_topic'])
+        self.create_timer(0.5, self._tick)  # 2 Hz status
+
+    def _subscribe_battery(self, name: str) -> None:
+        """Volts as sensor_msgs/BatteryState or std_msgs/Float32 (Pinky bringup)."""
+        from std_msgs.msg import Float32
+
+        if name.endswith('/voltage'):
+            kind, volts = Float32, lambda m: float(m.data)
+        else:
             from sensor_msgs.msg import BatteryState
 
-            self.create_subscription(
-                BatteryState,
-                p['battery_topic'],
-                lambda m: self.agent.on_battery_volts(float(m.voltage)),
-                _profile(False, 5),
-            )
-        self.create_timer(0.5, self._tick)  # 2 Hz status
+            kind, volts = BatteryState, lambda m: float(m.voltage)
+        self.create_subscription(
+            kind,
+            name,
+            lambda m: self.agent.on_battery_volts(volts(m)),
+            _profile(False, 5),
+        )
 
     def _on_drive(self, msg: String) -> None:
         try:

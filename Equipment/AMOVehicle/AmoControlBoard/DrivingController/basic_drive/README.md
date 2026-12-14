@@ -230,7 +230,7 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 | `ENTER_WAIT` | 없음 | 상태 변경 (탑승 대기 등) |
 
 - 출발 위치: 브레인이 지도 위치를 잡은 뒤에는 drive status의 `map_pose`, 그 전에는 시작 장소(`at_place`)나 마지막 도착 장소. 대기칸 D1–D4는 대기소 통로(`DEPOT`)로 본다.
-- 배터리: `battery_topic`(sensor_msgs/BatteryState 전압, 6.8 V = 0 %, 7.6 V = 100 %) 또는 시험용 `battery_fixed_pct`. 둘 다 없으면 NaN을 보내고, 관제는 배터리를 모르는 차량에 배차하지 않는다.
+- 배터리: `battery_topic`(Pinky bringup의 `/battery/voltage`는 std_msgs/Float32 전압, 그 밖은 sensor_msgs/BatteryState; 6.8 V = 0 %, 7.6 V = 100 %) 또는 시험용 `battery_fixed_pct`. 둘 다 없으면 NaN을 보내고, 관제는 배터리를 모르는 차량에 배차하지 않는다.
 - 관제가 보낸 명령은 이전 연결 세대, 이미 처리한 번호, 유효 시각이 지난 것이면 실행하지 않는다.
 
 실행 (Pinky의 도메인, `amo_msgs`를 빌드해 `source`한 터미널, 브레인과 같은 PC):
@@ -239,7 +239,7 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 source /opt/ros/jazzy/setup.bash && source ~/amo_ws/install/setup.bash
 export ROS_DOMAIN_ID=30
 export PYTHONPATH=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive:~/fms_repo_1/maps:$PYTHONPATH
-python3 -m amode_drive.ros.vehicle_agent --ros-args -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_fixed_pct:=90.0
+python3 -m amode_drive.ros.vehicle_agent --ros-args -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_topic:=/battery/voltage
 ```
 
 확인 결과 (2026-12-14, 시뮬레이션만): 에이전트 단위 테스트 9개 통과. 관제의 ROS 링크와 이 에이전트를 메모리 버스로 이어 택시 운행 한 번(대기소 → S8 픽업 → S2 → 대기소)이 모든 보고 `APPLIED`로 끝났다(브레인 도착은 손으로 넣음).
