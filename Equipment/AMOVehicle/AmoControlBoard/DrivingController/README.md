@@ -16,3 +16,4 @@ ROS 2로 Main Control과 명령, 접수 결과, 관측 상태를 주고받습니
 |---|---|
 | [basic_drive](basic_drive) | 기본 주행 5가지(차선 유지, 정지선·좌우회전, 신호·표지, 차선 변경, 앞뒤 차량 있을 때 차선 변경). 비전 차선 + 지도 + LiDAR, 시뮬레이션 검증 |
 | [parking](parking) | Pinky 주차 패키지 |
+| [tail_lights](tail_lights) | Pinky Pro 후미등 여섯 동작, 주행 입력 기반 자동 판정 및 선택적 LED 출력 |
