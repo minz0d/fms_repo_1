@@ -1,0 +1,9 @@
+# /amo/register, one service per ROS domain, served by Main Control.
+# A vehicle calls it on every start and after a lost link.
+string vehicle_no            # PINKY-01 ... PINKY-04
+string state                 # The vehicle's own VehicleState now (CHARGING after a reboot)
+---
+bool accepted
+int64 vehicle_id             # Use in the topic names /amo/vehicle_{vehicle_id}/...
+string epoch                 # Put in every report from now on
+string reason                # When not accepted: UNKNOWN_VEHICLE, INVALID_STATE
