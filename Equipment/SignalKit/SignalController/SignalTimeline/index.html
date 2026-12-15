@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AMoDE · 신호등 제어</title>
+  <link rel="stylesheet" href="timeline.css">
+  <script src="timeline.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div>
+        <p class="project">AMoDE <span>／</span> G-3 지도</p>
+        <h1>신호등 제어</h1>
+      </div>
+      <div class="mode">신호 주기 미리보기</div>
+    </header>
+
+    <div class="layout">
+      <section class="panel map-panel" aria-labelledby="map-title">
+        <div class="section-heading">
+          <h2 id="map-title">교차로 신호등 위치</h2>
+          <span class="hint">신호등을 클릭하면 해당 방향의 녹색 단계로 이동</span>
+        </div>
+        <div class="map">
+          <img src="map-g3.webp" alt="중앙 교차로 신호등 세 곳을 표시한 G-3 모형 도로 지도">
+          <div id="map-signals" class="map-signals"></div>
+        </div>
+      </section>
+
+      <section class="panel status-panel" aria-labelledby="status-title">
+        <div class="section-heading">
+          <h2 id="status-title">신호 상태와 남은 시간</h2>
+          <span class="hint">각 신호가 바뀔 때까지</span>
+        </div>
+        <div id="signals" class="signals"></div>
+        <div class="cycle-info">
+          <div><span>현재 단계</span><strong id="active-stage">—</strong></div>
+          <div><span>다음 녹색 신호</span><strong id="next-head">—</strong></div>
+          <div><span>한 주기</span><strong id="cycle-time">—</strong></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel live-panel" aria-labelledby="live-title">
+      <div class="section-heading">
+        <h2 id="live-title">ESP32 실물 제어</h2>
+        <span class="hint">A / B / C · Wi‑Fi micro-ROS</span>
+      </div>
+      <div id="live-heads"></div>
+      <p class="note" id="live-message" role="status"></p>
+    </section>
+
+    <section class="panel timeline-panel" aria-labelledby="timeline-title">
+      <div class="section-heading">
+        <h2 id="timeline-title">신호 타임라인</h2>
+        <div class="controls">
+          <label class="follow-control"><input id="follow-lamp" type="checkbox" checked> 실물 신호등 연동</label>
+          <button id="rewind" type="button" aria-label="주기 시작으로 이동" title="주기 시작으로 이동">↺</button>
+          <button id="play" type="button" class="primary">▶ 재생</button>
+          <output id="play-time" for="scrubber">00:00.0 / 00:45</output>
+        </div>
+      </div>
+      <p id="follow-message" class="hint timeline-hint" role="status"></p>
+      <div class="rails">
+        <div id="row-labels" class="row-labels"></div>
+        <div class="tracks">
+          <div id="phase-band" class="phase-band" aria-label="신호 단계"></div>
+          <div id="lanes" class="lanes"></div>
+          <div id="playhead" class="playhead" aria-hidden="true"></div>
+          <input id="scrubber" class="scrubber" type="range" min="0" max="44.9" step="0.1" value="0" aria-label="타임라인 위치 조정">
+          <div id="time-ticks" class="time-ticks" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel settings-panel" aria-labelledby="settings-title">
+      <div class="section-heading">
+        <h2 id="settings-title">신호 시간 설정</h2>
+        <button id="restore" type="button">기본값 복원</button>
+      </div>
+      <form id="timing-form" class="timing-form"></form>
+      <p class="note">한 번에 한 방향만 통행을 허용합니다. 황색 다음에는 모든 방향이 적색으로 바뀝니다. 전 방향 적색 2초는 시연값입니다. 실차 시험에서는 앞 차량이 교차로를 완전히 벗어난 뒤 다음 방향을 개방합니다.</p>
+    </section>
+  </main>
+</body>
+</html>
