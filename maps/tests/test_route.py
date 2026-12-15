@@ -12,6 +12,7 @@ from amode_map.route import (
     plan,
     plan_via,
     position,
+    waypoints,
 )
 
 STOPS = ('S1', 'S2', 'S3', 'S4', 'DEPOT')
@@ -109,6 +110,30 @@ class RouteTest(unittest.TestCase):
         self.assertNotAlmostEqual(length('S1', 'S4'), length('S4', 'S1'), places=1)
         self.assertLess(length('S8', 'DEPOT'), 1.0)  # The depot gate is on the way.
         self.assertGreater(length('S1', 'DEPOT'), 5.0)  # Nearly a full loop.
+
+    def test_waypoints_pin_the_route_down_with_few_stops(self) -> None:
+        """Planning through the waypoints gives the same lanes as the route."""
+        for a in self.graph.places:
+            for b in self.graph.places:
+                if a == b:
+                    continue
+                start = self.graph.access(a)
+                r = plan(self.graph, start, self.graph.access(b))
+                w = waypoints(self.graph, r)
+                again = plan_via(self.graph, [start, *w])
+                lanes = [leg.lane for leg in r.legs]
+                self.assertEqual([leg.lane for leg in again.legs], lanes, (a, b))
+                self.assertAlmostEqual(again.length, r.length, places=2, msg=(a, b))
+                self.assertLess(len(w), len(lanes) + 1, (a, b))
+                self.assertEqual(w[-1][0], r.legs[-1].lane)
+
+    def test_waypoints_skip_lanes_with_one_way_on(self) -> None:
+        r = self.route('S9', 'S2')
+        w = waypoints(self.graph, r)
+        chosen = {lane for lane, _ in w[:-1]}
+        for before, leg in zip(r.legs, r.legs[1:], strict=False):
+            if len(self.graph.lanes[before.lane].successors) == 1:
+                self.assertNotIn(leg.lane, chosen - {r.legs[-1].lane})
 
 
 if __name__ == '__main__':

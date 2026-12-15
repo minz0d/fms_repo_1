@@ -74,7 +74,8 @@ class Simulator:
         self._next_ride = self.settings.ride_every_s
         self._clock = 0.0
         self._since: dict[int, tuple[S, float]] = {}  # Car id -> (state, since).
-        self._trips: dict[int, tuple[object, Trip]] = {}  # Car id -> (command, trip).
+        # Car id -> ((command, route), trip): planned again when either changes.
+        self._trips: dict[int, tuple[tuple[object, object], Trip]] = {}
         self._bays: dict[int, str] = {}  # Car id -> its depot bay.
         self.signals = MockSignalController(HEADS)
 
@@ -135,16 +136,19 @@ class Simulator:
 
     def _trip(self, car: MockCar) -> Trip | None:
         """The trip for the car's current drive command, planned when it changes."""
-        command, trip = self._trips.get(car.vehicle_id, (None, None))
-        if command is car.drive and trip is not None:
+        key = (car.drive, car.route)
+        planned, trip = self._trips.get(car.vehicle_id, (None, None))
+        if planned == key and trip is not None:
             return trip
         pose = (car.x_m, car.y_m, car.yaw_rad)
         try:
-            trip = plan_trip(GRAPH, pose, car.drive.target_place_key)
+            trip = plan_trip(
+                GRAPH, pose, car.drive.target_place_key, via=list(car.route)
+            )
         except (LookupError, ValueError) as error:
             _log.warning('No simulated route for %s: %s', car.vehicle_no, error)
             return None
-        self._trips[car.vehicle_id] = (car.drive, trip)
+        self._trips[car.vehicle_id] = (key, trip)
         return trip
 
     def _signal_room(self, trip: Trip) -> float:

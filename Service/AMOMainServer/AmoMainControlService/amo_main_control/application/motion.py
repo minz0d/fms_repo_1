@@ -1,4 +1,4 @@
-"""The one place that sends a vehicle somewhere (MOVE_TO).
+"""The one place that sends a vehicle somewhere (MOVE_TO), with its route.
 
 Services never send MOVE_TO directly. They change the ride or dispatch, then
 call `resume()`, which works out where the vehicle should go from the records
@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from amo_main_control.application.context import FmsContext
 from amo_main_control.application.records import Command, Vehicle
+from amo_main_control.application.routing import plan_for
 from amo_main_control.domain.enums import (
     CommandStatus,
     CommandType,
@@ -108,12 +109,14 @@ def send_home(ctx: FmsContext, vehicle: Vehicle) -> bool:
         vehicle.needs_home = True
         return False
     vehicle.needs_home = False
+    depot = ctx.settings.depot_place_key
     ctx.issue(
         vehicle,
         0,
         CommandType.MOVE_TO,
+        route=plan_for(ctx, vehicle, depot),
         target_kind=TargetKind.DEPOT,
-        target_place_key=ctx.settings.depot_place_key,
+        target_place_key=depot,
     )
     return True
 
@@ -133,6 +136,7 @@ def resume(ctx: FmsContext, vehicle: Vehicle) -> bool:
         vehicle,
         target.dispatch_id,
         CommandType.MOVE_TO,
+        route=plan_for(ctx, vehicle, target.place_key),
         target_kind=target.kind,
         target_place_key=target.place_key,
     )

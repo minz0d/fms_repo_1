@@ -96,3 +96,33 @@ def test_screen_reason_says_why_a_vehicle_cannot_take_a_ride() -> None:
     assert unavailable_reason(vehicle(1), rule) is None
     busy = vehicle(1, has_open_dispatch=True, state=VehicleState.TO_DEST)
     assert unavailable_reason(busy, rule) is None  # Serving a ride is no fault.
+
+
+def test_a_ride_ending_soon_is_reserved_when_it_beats_the_free_vehicles() -> None:
+    soon = vehicle(1, state=VehicleState.TO_DEST, has_open_dispatch=True,
+                   busy_for_s=20.0, pickup_eta_s=25.0)  # fmt: skip
+    far = vehicle(2, pickup_eta_s=60.0)
+    decision = pick([soon, far], 60, 60)
+    assert decision.vehicle_id is None
+    assert decision.reserved_vehicle_id == 1
+    assert decision.pickup_eta_s == 25.0
+    assert decision.wait_reason is WaitReason.NO_AVAILABLE_VEHICLE
+    assert decision.rejected[1] == 'BUSY_FOR 20 s'
+    assert decision.rejected[2].startswith('LATER_ETA')
+
+
+def test_a_free_vehicle_about_as_fast_wins_over_a_busy_one() -> None:
+    soon = vehicle(1, state=VehicleState.TO_DEST, has_open_dispatch=True,
+                   busy_for_s=20.0, pickup_eta_s=25.0)  # fmt: skip
+    near = vehicle(2, pickup_eta_s=30.0)  # Within the 10 s margin.
+    decision = pick([soon, near], 60, 60)
+    assert decision.vehicle_id == 2
+    assert decision.reserved_vehicle_id is None
+
+
+def test_busy_vehicle_without_a_known_end_is_just_busy() -> None:
+    busy = vehicle(1, state=VehicleState.TO_DEST, has_open_dispatch=True)
+    decision = pick([busy], 60, 60)
+    assert decision.vehicle_id is None
+    assert decision.reserved_vehicle_id is None
+    assert decision.rejected[1] == 'BUSY'

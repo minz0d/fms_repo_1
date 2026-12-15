@@ -91,8 +91,16 @@ class MockVehicleLink:
             self._change_state(
                 car, command, _DRIVE_STATE[TargetKind(command.target_kind)]
             )
-            car.drive = command
+            car.drive, car.route = command, command.route
             self._event(car, command, VehicleEventType.DEPARTED)
+        elif command.type is CommandType.APPLY_ROUTE:
+            drive = car.drive
+            if drive is None or command.route_revision_id != drive.command_id:
+                self._result(car, command, CommandResult.REJECTED)
+                return
+            car.route = command.route
+            self._event(car, command, VehicleEventType.ROUTE_APPLIED)
+            self._result(car, command, CommandResult.COMPLETED)
         elif command.type is CommandType.ENTER_WAIT:
             self._change_state(car, command, VehicleState(command.wait_mode))
             self._result(car, command, CommandResult.COMPLETED)

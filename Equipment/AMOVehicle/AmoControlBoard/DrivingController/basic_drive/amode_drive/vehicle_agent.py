@@ -4,12 +4,20 @@ Main Control sends `VehicleCommand`s on /amo/vehicle_{id}/cmd (amo_msgs). The ag
 turns them into brain missions (/amode/mission, amode_drive.commands) and reports
 what the brain does back as `CommandResult`, `VehicleEvent` and `VehicleStatus`:
 
-    MOVE_TO place   -> {"cmd": "start", "stops": [[from lane, s], [to lane, s]]}
+    MOVE_TO place   -> {"cmd": "start", "stops": [[from lane, s], ...route..., [to lane, s]]}
                        ACCEPTED, STATE_CHANGED (TO_PICKUP / TO_DEST / TO_DEPOT),
                        DEPARTED; when the brain says 'arrived' for this mission:
                        ARRIVED, COMPLETED (and CHARGING after a depot arrival)
+    APPLY_ROUTE     -> the same drive started again through the new route's stops
+                       (Main Control re-planned around another vehicle):
+                       ACCEPTED, ROUTE_APPLIED, COMPLETED with applied_revision_no
     STOP / RESUME   -> {"cmd": "stop"} / {"cmd": "resume"}, STOPPED / RESUMED
     ENTER_WAIT      -> state only (WAIT_BOARDING, STOPPED_WAIT ...)
+
+The route in a MOVE_TO or APPLY_ROUTE is the list of (lane id, distance) stops
+that pin Main Control's plan down (amode_map.route.waypoints); the stops
+already passed are dropped before the brain plans from where the robot is.
+Without a route the brain plans its own shortest way, as before.
 
 Rules a vehicle must keep (interfaces/amo_msgs/README.md): register on start with
 its own state, publish a status right after registering, count seq per topic,
@@ -86,6 +94,7 @@ class VehicleAgent:
         self.state = state
         self.vehicle_id, self.epoch = 0, ''
         self.drive = None  # The MOVE_TO being driven.
+        self.route: list[tuple[str, float]] = []  # Its route from Main Control.
         self.mission = ''  # Brain mission name of that drive.
         self.halted = False
         self.map_pose: tuple[float, float, float] | None = None
@@ -148,6 +157,8 @@ class VehicleAgent:
             kind = msg.type
             if kind == 'MOVE_TO':
                 self._move_to(msg)
+            elif kind == 'APPLY_ROUTE':
+                self._apply_route(msg)
             elif kind == 'ENTER_WAIT':
                 self._result(msg, 'ACCEPTED')
                 self._set_state(msg, msg.wait_mode)
@@ -178,6 +189,7 @@ class VehicleAgent:
         self._result(msg, 'ACCEPTED')
         self._set_state(msg, _DRIVE_STATE[msg.target_kind])
         self.drive, self.mission = msg, f'cmd-{int(msg.command_id)}'
+        self.route = self._route_of(msg)
         self._restarted_at = None
         self._event(msg, 'DEPARTED', place_key=self.place)
         if start[0] == goal[0] and abs(start[1] - goal[1]) < 0.03:
@@ -185,14 +197,55 @@ class VehicleAgent:
             return
         self._start_drive(msg)
 
+    def _route_of(self, msg) -> list[tuple[str, float]]:
+        """The route stops on a command, if they are all on this map."""
+        lanes = list(getattr(msg, 'route_lanes', ()) or ())
+        dists = list(getattr(msg, 'route_s', ()) or ())
+        if not lanes or len(lanes) != len(dists):
+            return []
+        if any(lane not in self.graph.lanes for lane in lanes):
+            return []
+        return [(str(lane), float(s)) for lane, s in zip(lanes, dists, strict=True)]
+
+    def _apply_route(self, msg) -> None:
+        drive = self.drive
+        if drive is None or int(msg.route_revision_id) != int(drive.command_id):
+            self._result(msg, 'REJECTED', 'NO_DRIVE')
+            return
+        route = self._route_of(msg)
+        if not route:
+            self._result(msg, 'REJECTED', 'BAD_ROUTE')
+            return
+        self._result(msg, 'ACCEPTED')
+        self.route = route
+        self._start_drive(drive)  # Same mission name: arrival logic is unchanged.
+        self._event(msg, 'ROUTE_APPLIED', revision_no=int(msg.revision_no))
+        self._result(msg, 'COMPLETED', applied_revision_no=int(msg.revision_no))
+
+    def _stops_ahead(self, here: tuple[str, float]) -> list[tuple[str, float]]:
+        """Route stops still ahead: those after the lane we are on (all if off it)."""
+        lanes = [lane for lane, _ in self.route]
+        if here[0] not in lanes:
+            return list(self.route)
+        i = lanes.index(here[0])
+        if self.route[i][1] > here[1] + 1e-6:
+            return list(self.route[i:])
+        return list(self.route[i + 1 :])
+
     def _start_drive(self, msg) -> None:
         """Tell the brain to drive the current command from where we are now."""
         start = self._here()
         goal = self.graph.access(self._depot_key(msg.target_place_key))
+        stops = self._stops_ahead(start) if self.route else []
+        if not stops or stops[-1][0] != goal[0] or abs(stops[-1][1] - goal[1]) > 1e-3:
+            stops.append(goal)
         mission = {
             'cmd': 'start',
             'name': self.mission,
-            'stops': [[start[0], round(start[1], 3)], [goal[0], round(goal[1], 3)]],
+            'stops': [
+                [start[0], round(start[1], 3)],
+                *[[lane, round(s, 3)] for lane, s in stops],
+            ],
         }
         self.send_mission(json.dumps(mission))
 
@@ -250,6 +303,7 @@ class VehicleAgent:
         command = self.drive
         target = self._depot_key(command.target_place_key)
         self.drive, self.mission, self.place = None, '', target
+        self.route = []
         self._event(command, 'ARRIVED', place_key=target)
         self._result(command, 'COMPLETED')
         if command.target_kind == 'DEPOT':
@@ -284,12 +338,14 @@ class VehicleAgent:
             msg.observed_at = _time(self.bus.types, self.now())
             self._pub['status'](msg)
 
-    def _result(self, command, result: str, reason: str = '') -> None:
+    def _result(
+        self, command, result: str, reason: str = '', applied_revision_no: int = -1
+    ) -> None:
         msg = self.bus.types.result()
         msg.command_id, msg.vehicle_id = int(command.command_id), self.vehicle_id
         msg.epoch, msg.seq = self.epoch, next(self._seq['result'])
         msg.result, msg.reason_code = result, reason
-        msg.applied_revision_no = -1
+        msg.applied_revision_no = applied_revision_no
         msg.stamp = _time(self.bus.types, self.now())
         self._pub['result'](msg)
 
@@ -308,6 +364,6 @@ class VehicleAgent:
         msg.seq, msg.type = next(self._seq['event']), kind
         msg.stop_reason = fields.pop('stop_reason', 'NONE')
         for name, value in fields.items():
-            setattr(msg, name, value)
+            setattr(msg, name, value)  # state_from / state_to / place_key / revision_no
         msg.occurred_at = _time(self.bus.types, self.now())
         self._pub['event'](msg)

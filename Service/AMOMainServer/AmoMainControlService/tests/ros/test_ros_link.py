@@ -324,3 +324,49 @@ def _wire_command(command):
         target_place_key=command.params.get('target_place_key', ''),
         valid_until=command.valid_until,
     )
+
+
+def test_route_rides_the_wire_and_an_apply_route_is_taken() -> None:
+    """On the lane graph the MOVE_TO carries stops; APPLY_ROUTE changes them."""
+    from amo_main_control.adapters.mock.simulator import GRAPH, SIM_PLACES
+    from amo_main_control.adapters.mock.trips import LaneRoutes
+
+    clock = Clock()
+    bus = MemoryBus(30)
+    link = RosVehicleLink([bus], now=clock)
+    fms = Fms(link, LaneRoutes(GRAPH, speed_mps=0.1), clock)
+    link.attach(fms.reports, fms.links)
+    fms.add_vehicle('PINKY-01')
+    fms.add_vehicle('PINKY-02')
+    link.start()
+    a = FakePinky(bus, 'PINKY-01', SIM_PLACES, 'S9', state='IDLE', now=clock)
+    b = FakePinky(bus, 'PINKY-02', SIM_PLACES, 'S8', state='IDLE', now=clock)
+    for car in (a, b):
+        car.connect()
+    bus.pump()
+    with fms.store.transaction() as store:
+        store.vehicles[b.vehicle_id].dispatch_enabled = False
+    b.x_m, b.y_m, b.yaw_rad = GRAPH.lanes['top_in_a'].at(0.2)
+    b.publish_status()
+    bus.pump()
+
+    fms.rides.request_ride(1, 'k1', 'S2', 'S5')
+    bus.pump()
+    assert a.drive is not None and a.drive.type == 'MOVE_TO'
+    assert a.drive.route_lanes[-1] == GRAPH.access('S2')[0]
+    assert a.route == list(zip(a.drive.route_lanes, a.drive.route_s, strict=True))
+    first = list(a.route)
+
+    a.x_m, a.y_m, a.yaw_rad = GRAPH.lanes['bottom_c'].at(0.05)
+    b.x_m, b.y_m, b.yaw_rad = GRAPH.lanes['left_in_b'].at(0.1)
+    a.publish_status()
+    b.publish_status()
+    bus.pump()
+    assert a.route != first
+    assert 'left_in_b' not in [lane for lane, _ in a.route]
+    applied = [
+        c for c in fms.store.commands.values() if c.type is CommandType.APPLY_ROUTE
+    ]
+    assert len(applied) == 1
+    assert applied[0].status is CommandStatus.COMPLETED
+    assert fms.store.vehicles[a.vehicle_id].awaiting_restart is False

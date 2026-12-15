@@ -67,6 +67,7 @@ class FakePinky:
         self.state, self.speed_mps, self.battery_pct = state, speed_mps, battery_pct
         self.vehicle_id, self.epoch = 0, ''
         self.drive = None  # The MOVE_TO being driven.
+        self.route: list[tuple[str, float]] = []  # Its latest route from Main Control.
         self.halted = False
         self.refuse: set[str] = set()  # Command types to reject (tests).
         self.charge_to_idle_pct = 70.0  # CHARGING -> IDLE guard (FMS 동작 명세 #2).
@@ -140,7 +141,17 @@ class FakePinky:
             self._result(msg, 'ACCEPTED')
             self._set_state(msg, _DRIVE_STATE[msg.target_kind])
             self.drive = msg
+            self.route = list(zip(msg.route_lanes, msg.route_s, strict=True))
             self._event(msg, 'DEPARTED')
+        elif kind == 'APPLY_ROUTE':
+            drive = self.drive
+            if drive is None or int(msg.route_revision_id) != int(drive.command_id):
+                self._result(msg, 'REJECTED', 'NO_DRIVE')
+                return
+            self._result(msg, 'ACCEPTED')
+            self.route = list(zip(msg.route_lanes, msg.route_s, strict=True))
+            self._event(msg, 'ROUTE_APPLIED')
+            self._result(msg, 'COMPLETED', applied_revision_no=int(msg.revision_no))
         elif kind == 'ENTER_WAIT':
             self._result(msg, 'ACCEPTED')
             self._set_state(msg, msg.wait_mode)
@@ -215,11 +226,14 @@ class FakePinky:
             msg.observed_at = wire.to_time(self.bus.types, self.now())
             self._pub['status'](msg)
 
-    def _result(self, command, result: str, reason: str = '') -> None:
+    def _result(
+        self, command, result: str, reason: str = '', applied_revision_no: int = -1
+    ) -> None:
         msg = self.bus.types.result()
         msg.command_id, msg.vehicle_id = int(command.command_id), self.vehicle_id
         msg.epoch, msg.seq = self.epoch, next(self._seq['result'])
         msg.result, msg.reason_code = result, reason
+        msg.applied_revision_no = applied_revision_no
         msg.stamp = wire.to_time(self.bus.types, self.now())
         self._pub['result'](msg)
 

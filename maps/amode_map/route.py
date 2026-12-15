@@ -110,6 +110,31 @@ def plan_via(
     return join(graph, [plan(graph, a, b, closed) for a, b in pairwise(stops)])
 
 
+WAYPOINT_IN_M = 0.05  # A waypoint sits this far into its lane, so it is passed soon.
+
+
+def waypoints(graph: RoadGraph, route: Route) -> list[tuple[str, float]]:
+    """The (lane id, distance) stops that pin a route down, ending at its goal.
+
+    One stop for each lane the route enters by choice: after a lane with several
+    successors, or by a lane change. Lanes with one way on need none, so a
+    vehicle that re-plans from where it is (Mission.reroute) keeps these choices
+    without being sent back to a stop it has already passed.
+    """
+    stops: list[tuple[str, float]] = []
+    for before, leg in pairwise(route.legs):
+        chosen = leg.via != 'follow' or len(graph.lanes[before.lane].successors) > 1
+        if chosen:
+            lane = graph.lanes[leg.lane]
+            s = min(leg.start + WAYPOINT_IN_M, lane.length, leg.end)
+            stops.append((leg.lane, round(s, 3)))
+    last = route.legs[-1]
+    goal = (last.lane, round(last.end, 3))
+    if stops and stops[-1][0] == goal[0] and stops[-1][1] >= goal[1]:
+        stops.pop()
+    return [*stops, goal]
+
+
 def join(graph: RoadGraph, routes: list[Route]) -> Route:
     """One route from routes that each start where the previous one ends."""
     legs: list[Leg] = []

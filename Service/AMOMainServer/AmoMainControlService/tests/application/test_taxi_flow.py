@@ -152,3 +152,51 @@ def test_silent_vehicle_is_marked_link_lost(world) -> None:
     assert not fms.store.vehicles[car1.vehicle_id].connected
     request = fms.rides.request_ride(1, 'k1', 'S1', 'S2')
     assert request.status is RequestStatus.WAITING_DISPATCH  # No connected vehicle.
+
+
+def _ride_to_the_destination(fms, link, car, request) -> None:
+    link.pump()
+    link.arrive(car.vehicle_id)
+    link.pump()
+    fms.perception.on_passenger_check(
+        request.id, car.vehicle_id, CheckKind.BOARDING, CheckResult.CONFIRMED, 'b'
+    )
+    link.pump()
+    link.arrive(car.vehicle_id)
+    link.pump()
+    assert fms.store.vehicles[car.vehicle_id].state is VehicleState.STOPPED_WAIT
+
+
+def test_next_ride_waits_for_the_vehicle_about_to_finish_nearby(world) -> None:
+    """Lookahead: a vehicle dropping off at S2 beats a far free one for S2."""
+    fms, link, _, car1, car2 = world
+    first = fms.rides.request_ride(1, 'k1', 'S1', 'S2')
+    _ride_to_the_destination(fms, link, car1, first)
+    car2.x_m, car2.y_m = -1.0, 0.0  # The free vehicle is 30 s away.
+    link.publish_status()
+
+    second = fms.rides.request_ride(2, 'k2', 'S2', 'S1')
+    assert second.status is RequestStatus.WAITING_DISPATCH
+    assert fms.store.open_dispatch_of_vehicle(car2.vehicle_id) is None
+    reserved = [e for e in fms.store.events if e.type == 'DISPATCH_RESERVED']
+    assert [(e.request_id, e.vehicle_id) for e in reserved] == [
+        (second.id, car1.vehicle_id)
+    ]
+    assert reserved[0].details['pickup_eta_s'] == pytest.approx(15.0)  # Dwell.
+
+    fms.perception.on_passenger_check(
+        first.id, car1.vehicle_id, CheckKind.ALIGHTING, CheckResult.CONFIRMED, 'a'
+    )
+    link.pump()  # TO_DEPOT: free, and the nearest to S2.
+    assert second.status is RequestStatus.ASSIGNED
+    assert fms.store.open_dispatch_of_request(second.id).vehicle_id == car1.vehicle_id
+
+
+def test_next_ride_goes_to_a_free_vehicle_that_is_about_as_fast(world) -> None:
+    fms, link, _, car1, car2 = world
+    first = fms.rides.request_ride(1, 'k1', 'S1', 'S2')
+    _ride_to_the_destination(fms, link, car1, first)  # car2 waits at S4, 7 s away.
+    second = fms.rides.request_ride(2, 'k2', 'S2', 'S1')
+    assert second.status is RequestStatus.ASSIGNED
+    assert fms.store.open_dispatch_of_request(second.id).vehicle_id == car2.vehicle_id
+    assert not [e for e in fms.store.events if e.type == 'DISPATCH_RESERVED']

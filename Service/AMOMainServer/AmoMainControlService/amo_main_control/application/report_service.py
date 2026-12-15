@@ -18,6 +18,7 @@ from amo_main_control.application.messages import (
 )
 from amo_main_control.application.records import Vehicle
 from amo_main_control.application.report_event import report_event
+from amo_main_control.application.routing import RouteService
 from amo_main_control.application.state_watch import watch_mismatch
 from amo_main_control.domain import report_check as rc
 from amo_main_control.domain.dispatch_policy import DISPATCHABLE_STATES
@@ -44,7 +45,13 @@ _WAIT_AFTER_ARRIVAL = {
 
 
 class VehicleReportService:
-    def __init__(self, ctx: FmsContext, dispatch: DispatchService) -> None:
+    def __init__(
+        self,
+        ctx: FmsContext,
+        dispatch: DispatchService,
+        routing: RouteService | None = None,
+    ) -> None:
+        self.routing = routing
         self.ctx = ctx
         self.dispatch = dispatch
 
@@ -189,6 +196,11 @@ class VehicleReportService:
             # wait for the next request.
             settled = vehicle.battery.level is not level
             watch_mismatch(ctx, vehicle, report.state)
+            if self.routing is not None:
+                # This vehicle may stand on another's route now, or the other
+                # way round: check them all (cheap, and throttled per vehicle).
+                for other in store.vehicles.values():
+                    self.routing.check(other)
         ctx.flush()
         if restored or settled:
             self.dispatch.try_dispatch()

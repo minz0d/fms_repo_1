@@ -32,6 +32,12 @@ class VehicleCommand:
     wait_mode: str = ''
     reason_code: str = ''
     valid_until: datetime | None = None
+    # MOVE_TO, APPLY_ROUTE: the route Main Control planned, as the (lane id,
+    # distance) stops that pin it down (amode_map.route.waypoints), ending at
+    # the target. Empty: the vehicle plans its own way.
+    route: tuple[tuple[str, float], ...] = ()
+    route_revision_id: int = 0  # The MOVE_TO the route belongs to.
+    revision_no: int = 0  # 1 with the MOVE_TO, +1 per APPLY_ROUTE.
 
 
 @dataclass(frozen=True, slots=True)

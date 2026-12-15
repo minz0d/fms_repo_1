@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from amode_drive.vehicle_agent import RegisterRefused, VehicleAgent, topic
 from amode_map.export import to_dict
 from amode_map.graph import RoadGraph
+from amode_map.route import plan, waypoints
 
 GRAPH = RoadGraph(to_dict())
 T0 = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
@@ -184,6 +185,108 @@ class AgentTest(unittest.TestCase):
         self.cmd(command(17, 'RESUME'))
         last = self.bus.sent('cmd_result')[-1]
         self.assertEqual((last.result, last.reason_code), ('REJECTED', 'EXPIRED'))
+
+    def _route(self, a: str, b: str):
+        route = plan(GRAPH, GRAPH.access(a), GRAPH.access(b))
+        stops = waypoints(GRAPH, route)
+        return [lane for lane, _ in stops], [s for _, s in stops]
+
+    def test_move_to_with_a_route_drives_through_its_stops(self) -> None:
+        lanes, dists = self._route('DEPOT', 'S2')
+        self.cmd(
+            command(
+                21,
+                'MOVE_TO',
+                target_kind='PICKUP',
+                target_place_key='S2',
+                route_lanes=lanes,
+                route_s=dists,
+                route_revision_id=21,
+                revision_no=1,
+            )  # fmt: skip
+        )
+        mission = json.loads(self.missions[-1])
+        self.assertEqual([s[0] for s in mission['stops'][1:]], lanes)
+        self.assertEqual(mission['stops'][-1][0], GRAPH.access('S2')[0])
+
+    def test_apply_route_restarts_the_same_mission_through_new_stops(self) -> None:
+        lanes, dists = self._route('DEPOT', 'S2')
+        self.cmd(
+            command(
+                21,
+                'MOVE_TO',
+                target_kind='PICKUP',
+                target_place_key='S2',
+                route_lanes=lanes,
+                route_s=dists,
+                route_revision_id=21,
+                revision_no=1,
+            )  # fmt: skip
+        )
+        # Driving: the brain's pose is on the second lane of the route now.
+        x, y, yaw = GRAPH.lanes[lanes[0]].at(0.1)
+        self.agent.on_drive_status(
+            {'state': 'drive', 'mission': 'cmd-21', 'map_pose': [x, y, yaw]}
+        )
+        new_lanes, new_dists = self._route('S1', 'S2')  # Another way to S2.
+        self.cmd(
+            command(
+                22,
+                'APPLY_ROUTE',
+                target_place_key='S2',
+                route_lanes=new_lanes,
+                route_s=new_dists,
+                route_revision_id=21,
+                revision_no=2,
+            )  # fmt: skip
+        )
+        mission = json.loads(self.missions[-1])
+        self.assertEqual(mission['name'], 'cmd-21')  # The drive did not change.
+        self.assertEqual(mission['stops'][0][0], lanes[0])  # From where we are.
+        self.assertEqual(mission['stops'][-1][0], GRAPH.access('S2')[0])
+        results = [(r.command_id, r.result) for r in self.bus.sent('cmd_result')]
+        self.assertEqual(results[-2:], [(22, 'ACCEPTED'), (22, 'COMPLETED')])
+        self.assertEqual(self.bus.sent('cmd_result')[-1].applied_revision_no, 2)
+        self.assertEqual(self.bus.sent('event')[-1].type, 'ROUTE_APPLIED')
+
+    def test_apply_route_without_that_drive_is_rejected(self) -> None:
+        lanes, dists = self._route('DEPOT', 'S2')
+        self.cmd(
+            command(
+                30,
+                'APPLY_ROUTE',
+                target_place_key='S2',
+                route_lanes=lanes,
+                route_s=dists,
+                route_revision_id=29,
+                revision_no=2,
+            )  # fmt: skip
+        )
+        last = self.bus.sent('cmd_result')[-1]
+        self.assertEqual((last.result, last.reason_code), ('REJECTED', 'NO_DRIVE'))
+        self.assertEqual(self.missions, [])
+
+    def test_passed_route_stops_are_dropped_on_a_restart(self) -> None:
+        lanes, dists = self._route('DEPOT', 'S2')
+        self.cmd(
+            command(
+                21,
+                'MOVE_TO',
+                target_kind='PICKUP',
+                target_place_key='S2',
+                route_lanes=lanes,
+                route_s=dists,
+                route_revision_id=21,
+                revision_no=1,
+            )  # fmt: skip
+        )
+        # The robot is past the second stop; the brain lost the mission.
+        x, y, yaw = GRAPH.lanes[lanes[1]].at(dists[1] + 0.1)
+        self.agent.on_drive_status(
+            {'state': 'idle', 'mission': None, 'map_pose': [x, y, yaw]}
+        )
+        mission = json.loads(self.missions[-1])
+        self.assertEqual([s[0] for s in mission['stops'][1:]], lanes[2:])
 
     def test_unknown_place_is_rejected(self) -> None:
         self.cmd(command(18, 'MOVE_TO', target_kind='DEST', target_place_key='S99'))

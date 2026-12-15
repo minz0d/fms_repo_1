@@ -30,6 +30,8 @@ class VehicleCommand:
     wait_mode: str = ''
     route_revision_id: int = 0
     revision_no: int = 0
+    route_lanes: list[str] = field(default_factory=list)
+    route_s: list[float] = field(default_factory=list)
     intersection_key: str = ''
     drive_profile: str = ''
     reason_code: str = ''

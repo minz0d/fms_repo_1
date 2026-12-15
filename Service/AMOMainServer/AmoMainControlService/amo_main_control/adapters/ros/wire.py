@@ -73,6 +73,10 @@ def command_msg(types: Types, command: VehicleCommand):
     msg.wait_mode = command.wait_mode
     msg.reason_code = command.reason_code
     msg.valid_until = to_time(types, command.valid_until)
+    msg.route_revision_id = command.route_revision_id
+    msg.revision_no = command.revision_no
+    msg.route_lanes = [lane for lane, _ in command.route]
+    msg.route_s = [float(s) for _, s in command.route]
     return msg
 
 

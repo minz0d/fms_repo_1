@@ -14,6 +14,7 @@ from amo_main_control.application.ports import RouteEstimator, VehicleCommandPor
 from amo_main_control.application.records import Vehicle
 from amo_main_control.application.report_service import VehicleReportService
 from amo_main_control.application.ride_service import RideService
+from amo_main_control.application.routing import RouteService
 from amo_main_control.application.store import Store
 
 
@@ -28,8 +29,9 @@ class Fms:
     ) -> None:
         self.ctx = FmsContext(store or Store(), link, routes, now, settings)
         self.dispatch = DispatchService(self.ctx)
+        self.routing = RouteService(self.ctx)
         self.rides = RideService(self.ctx, self.dispatch)
-        self.reports = VehicleReportService(self.ctx, self.dispatch)
+        self.reports = VehicleReportService(self.ctx, self.dispatch, self.routing)
         self.perception = PerceptionService(self.ctx, self.dispatch)
         self.links = VehicleLinkService(self.ctx, self.dispatch)
         self.operator = OperatorService(self.ctx, self.dispatch, self.links)
@@ -40,9 +42,11 @@ class Fms:
         return self.ctx.store
 
     def tick(self) -> None:
-        """Periodic checks (about once a second): lost links, unanswered commands."""
+        """Periodic checks (about once a second): lost links, unanswered
+        commands, routes blocked by another vehicle."""
         self.links.check_links()
         self.links.check_acks()
+        self.routing.check_all()
 
     def add_vehicle(self, vehicle_no: str) -> Vehicle:
         with self.store.transaction() as store:

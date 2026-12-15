@@ -160,6 +160,28 @@ cd ../../.. && uv run python tests/repository/check_tree.py
   (domain 16, IF-11) and IF-06 are not part of this stage. A waiting ride is now
   dispatched as soon as a vehicle's battery level is first known.
 
+### Stage 6b — Fleet routing and dispatch lookahead (done, simulated)
+
+- Branch: `feature/main-control-routing` (2026-12-15), on top of Stage 6.
+- Route delivery: every MOVE_TO carries the route Main Control planned on the lane
+  graph as the stops that pin it down (`amode_map.route.waypoints`: the lane after
+  each fork, each lane-change landing, the goal; IF-04 `route_lanes` / `route_s`,
+  `route_revision_id`, `revision_no`). The vehicle agent plans from where it is
+  through the stops still ahead, so a restart never sends it back.
+- Occupancy: lanes other connected vehicles stand on are closed when planning;
+  no route with closures falls back to the plain route. When a lane ahead on a
+  delivered route becomes occupied, APPLY_ROUTE with the next revision is sent
+  (checked on every status and on the tick, at most every 3 s per vehicle). A
+  refused APPLY_ROUTE does not hold the vehicle.
+- Dispatch lookahead: a vehicle whose ride ends within 120 s competes for the next
+  ride with its remaining time added (dwell 15 s per stop); if it beats every free
+  vehicle by 10 s the request waits for it (`DISPATCH_RESERVED`), recomputed on each
+  dispatch pass, no new DB columns.
+- Result (simulated): Main Control 145 tests pass; vehicle agent 16; maps 13.
+  Physical check pending: a two-vehicle detour on the G-3 board, and whether the
+  brain follows the waypoint missions on the robot. Known limit: the brain's own
+  `close` cannot skip a Main Control waypoint; Main Control must re-route.
+
 ### Stage 7 — One real Pinky, then four
 
 - Branch: `feature/main-control-pinky`

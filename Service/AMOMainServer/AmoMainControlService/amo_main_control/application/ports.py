@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from amo_main_control.application.messages import VehicleCommand
@@ -23,9 +24,34 @@ class VehicleCommandPort(Protocol):
     def send(self, command: VehicleCommand) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class RoutePlan:
+    """A planned drive: its lanes in order, the stops that pin it down, its time."""
+
+    lanes: tuple[str, ...]
+    stops: tuple[tuple[str, float], ...]  # (lane id, distance), ending at the goal.
+    seconds: float
+
+
 class RouteEstimator(Protocol):
-    """Drive-time estimates on the lane graph, in seconds; None if no route."""
+    """Routes on the lane graph. Estimates are seconds; None if there is no route.
+
+    `plan` and `lane_at` are what route delivery and occupancy-aware routing
+    need; an estimator without a lane graph returns None from both, and Main
+    Control then sends targets only, as before.
+    """
 
     def from_pose(self, x_m: float, y_m: float, place_key: str) -> float | None: ...
 
     def between(self, from_key: str, to_key: str) -> float | None: ...
+
+    def plan(
+        self,
+        x_m: float,
+        y_m: float,
+        yaw_rad: float | None,
+        place_key: str,
+        closed: frozenset[str] = frozenset(),
+    ) -> RoutePlan | None: ...
+
+    def lane_at(self, x_m: float, y_m: float, yaw_rad: float | None) -> str | None: ...

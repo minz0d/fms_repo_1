@@ -225,13 +225,17 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 
 | 관제 명령 | 브레인에 보내는 것 | 관제에 보고하는 것 |
 | --- | --- | --- |
-| `MOVE_TO` 장소 | `{"cmd": "start", "name": "cmd-<id>", "stops": [[출발 차로, s], [도착 차로, s]]}` | 접수, 상태 변경, 출발. 브레인이 이 미션에서 `arrived`를 내면 도착, 완료 (대기소면 `CHARGING`) |
+| `MOVE_TO` 장소 | `{"cmd": "start", "name": "cmd-<id>", "stops": [[출발 차로, s], …관제 경로의 점들…, [도착 차로, s]]}` | 접수, 상태 변경, 출발. 브레인이 이 미션에서 `arrived`를 내면 도착, 완료 (대기소면 `CHARGING`) |
+| `APPLY_ROUTE` (관제가 다른 차량을 피해 다시 계획) | 같은 이름의 미션을 새 경로의 점들로 다시 `start` (지금 위치부터) | 접수, `ROUTE_APPLIED`, 완료(`applied_revision_no`). 수행 중인 `MOVE_TO`가 아니면 `REJECTED NO_DRIVE` |
 | `STOP` / `RESUME` | `{"cmd": "stop"}` / `{"cmd": "resume"}` | 정지 / 재개 |
 | `ENTER_WAIT` | 없음 | 상태 변경 (탑승 대기 등) |
 
 - 출발 위치: 브레인이 지도 위치를 잡은 뒤에는 drive status의 `map_pose`, 그 전에는 시작 장소(`at_place`)나 마지막 도착 장소. 대기칸 D1–D4는 대기소 통로(`DEPOT`)로 본다.
 - 배터리: `battery_topic`(Pinky bringup의 `/battery/voltage`는 std_msgs/Float32 전압, 그 밖은 sensor_msgs/BatteryState; 6.8 V = 0 %, 7.6 V = 100 %) 또는 시험용 `battery_fixed_pct`. 둘 다 없으면 NaN을 보내고, 관제는 배터리를 모르는 차량에 배차하지 않는다.
 - 관제가 보낸 명령은 이전 연결 세대, 이미 처리한 번호, 유효 시각이 지난 것이면 실행하지 않는다.
+- 관제 경로(`route_lanes`/`route_s`)는 갈림길·차선 변경·목적지 같은 선택 지점만 담는다. 에이전트는 지금 있는 차로 뒤의 점은 버리고 앞의 점만 브레인에 넘기므로,
+  브레인이 미션을 잃어 다시 시작할 때도 지난 점으로 돌아가지 않는다. 지도에 없는 차로가 섞인 경로는 무시하고 목적지만 보낸다.
+  브레인의 자체 `close`(차로 폐쇄 회피)는 관제가 찍은 점을 건너뛸 수 없다 — 관제가 `APPLY_ROUTE`로 풀어 주어야 한다(2026-12-15 기준 알려진 제약).
 
 실행 (Pinky의 도메인, `amo_msgs`를 빌드해 `source`한 터미널, 브레인과 같은 PC):
 
@@ -242,7 +246,8 @@ export PYTHONPATH=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingContr
 python3 -m amode_drive.ros.vehicle_agent --ros-args -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_topic:=/battery/voltage
 ```
 
-확인 결과 (2026-12-14, 시뮬레이션만): 에이전트 단위 테스트 9개 통과. 관제의 ROS 링크와 이 에이전트를 메모리 버스로 이어 택시 운행 한 번(대기소 → S8 픽업 → S2 → 대기소)이 모든 보고 `APPLIED`로 끝났다(브레인 도착은 손으로 넣음).
+확인 결과 (2026-12-15, 시뮬레이션만): 에이전트 단위 테스트 16개 통과(관제 경로 4개 포함). 관제 경로의 점들로 만든 미션은 지도 모드 브레인에서 관제가 계획한 길이와 같은 경로가 된다(S9→S2, 우회 포함).
+확인 결과 (2026-12-14, 시뮬레이션만): 관제의 ROS 링크와 이 에이전트를 메모리 버스로 이어 택시 운행 한 번(대기소 → S8 픽업 → S2 → 대기소)이 모든 보고 `APPLIED`로 끝났다(브레인 도착은 손으로 넣음).
 같은 세 미션을 지도 모드 시뮬레이터로 돌리면 셋 다 도착하지만, **대기소 통로 끝에서 출발할 때 최대 228 mm 벗어난다.** 통로 끝에서 제자리로 돌아서는 동작이 브레인에 없어서다. 실차에서는 대기소에서 출발하기 전에 로봇을 출구 방향으로 돌려 두어야 한다.
 실제 ROS 위 실행과 실차 주행은 아직 하지 않았다.
 

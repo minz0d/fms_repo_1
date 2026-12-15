@@ -31,6 +31,12 @@ Pinky는 대마다 도메인이 다르다(PINKY-01~04 = 30~33). 차량은 자기
 3. `seq`는 `cmd_result`, `event`, `status` 토픽마다 따로 1부터 센다. 모든 보고에 받은 `epoch`를 넣는다.
 4. 이전 `epoch`의 명령, 이미 처리한 `command_id`, `valid_until`이 지난 명령은 실행하지 않는다(지난 명령은 `REJECTED`, 사유 `EXPIRED`).
 5. 상태가 바뀌면 `STATE_CHANGED` 사건으로 알린다. `CommandResult COMPLETED`로는 관제 상태가 바뀌지 않는다.
+6. `MOVE_TO`에 `route_lanes`/`route_s`가 있으면 관제가 계획한 경로다: 그 (차로, 거리) 점들을 순서대로 지나 목적지에 간다.
+   이미 지난 점은 건너뛴다. 비어 있으면 차량이 스스로 길을 정한다.
+7. `APPLY_ROUTE`는 `route_revision_id`가 가리키는 `MOVE_TO`의 경로만 바꾼다(목적지는 그대로). 그 `MOVE_TO`를 수행 중이 아니면 `REJECTED`(`NO_DRIVE`),
+   받았으면 `ROUTE_APPLIED` 사건과 `COMPLETED`(`applied_revision_no` = `revision_no`)로 답한다.
+
+`VehicleCommand.msg`에 `route_lanes`, `route_s`가 추가됐다(2026-12-15). 관제·차량 양쪽에서 `colcon build`를 다시 해야 한다.
 
 ## 빌드
 
