@@ -186,7 +186,10 @@ cd ../../.. && uv run python tests/repository/check_tree.py
   + this Main Control in the brain simulator World, 60 simulated minutes, a ride
   every 30 s: 98 of 120 rides completed, no collision, 1 red-light run, every
   vehicle's belief within 9 cm all hour, 405 missions (109 mid-drive re-targets),
-  47 holds all released. Found and fixed on the way (vehicle side, for the
+  47 holds all released - in a run where no vehicle went home. QA re-run with
+  depot returns: vehicles lose their belief in the depot aisle (KC-154) and the
+  fleet degrades (43/120, three collisions, all involving a lost vehicle). The
+  depot drive is the first blocker for fleet operation, not Main Control. Found and fixed on the way (vehicle side, for the
   driving team to review): mid-drive re-anchoring, ZUPT not running between
   rides and judging standstill by commanded speed, along-lane fit dragging the
   belief back in bends; (Main Control side) the planner using the depot yard as
