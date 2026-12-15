@@ -8,7 +8,10 @@
 - 탐색 시작 (start_search): 줄 옆에서 출발하면 탐색 선의 가장 가까운 점으로 (search_path). U 턴에서 오면
   탐색 선에 올라서는 구간 (join) 을 시작할 때 탐색 노드도 켬: 도는 동안에만 첫 칸 나눔 선이 카메라에 들어옴
   (회전 반경 때문에 선에 올라선 뒤엔 첫 선이 이미 화각 밖, 12-11 P1 후보 0 장). 그때 탐색 기준 자세는 로봇이
-  아니라 탐색 선 (frames 로 노드에 넘김), 입구 선 따라가기는 선에 올라선 뒤부터 (joined)
+  아니라 탐색 선 (frames 로 노드에 넘김), 입구 선 따라가기는 선에 올라선 뒤부터 (joined).
+  줄 옆 출발도 같음: 탐색 선에 닿는 점 (search_path) 을 지난 뒤부터. 그 전에는 나눔 선이 멀고 영상 가장자리라
+  입구 선 방향이 장마다 바뀜 (12-14 메인 N2: 출발 0.5 s 에 따라가기가 켜져 출발 선 그대로 달림 -> 먼 선으로 확정,
+  칸이 15 mm 치우침)
 - 3b 탐색 주행 (keep_entrance / keep_step): perp_search 가 본 칸 입구 선에서 offset 만큼 떨어져 따라감
 - 지도 자세 다시 맞추기 (anchor): 줄 탐색이 빈 칸 없이 끝나 지도 길 (U 턴) 로 넘어갈 때, 방금 따라간 선 기준으로
   옆 위치와 방향을 고침. 평행 줄 = slot_search 기록의 차선 쪽 선 (see_lane: 영상마다 본 끝점을 모아
@@ -81,7 +84,7 @@ class LotSeen:
             self.cp, v_max=self.cruise, v_slow=min(self.cp.v_slow, self.cruise)
         )
         if join is None:
-            gears = self.search_path(odom, slow)
+            gears, self.join = self.search_path(odom, slow)
         else:
             gears, self.join = join
             rest = forward(self.to_odom(self.join), self.to_odom(self.line[1]), slow)
@@ -95,8 +98,9 @@ class LotSeen:
         )
 
     def search_path(self, odom, cp):
-        """Return forward gears onto the 3b search line at the nearest reachable point
-        (the camera sees the dividers only from it), then along it to its end; or None.
+        """Return (forward gears onto the 3b search line at the nearest reachable point
+        (the camera sees the dividers only from it), then along it to its end; that
+        point as a map pose), or (None, None).
         """
         end = self.line[1]
         u = np.array([np.cos(end[2]), np.sin(end[2])])
@@ -106,12 +110,12 @@ class LotSeen:
             goal = (float(p[0]), float(p[1]), end[2])
             if gears := forward(odom, self.to_odom(goal), cp):
                 rest = forward(self.to_odom(goal), self.to_odom(end), cp)
-                return gears + rest if rest else None
-        return None
+                return (gears + rest, goal) if rest else (None, None)
+        return None, None
 
     def joined(self, odom):
-        """Return True once the robot is on the search line: past the join pose of the
-        U-turn leg (always True when the search started beside the line).
+        """Return True once the robot is on the search line: past the pose where its
+        way there (U-turn leg or search_path) meets the line (True if there is none).
         """
         if self.join is None:
             return True

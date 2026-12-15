@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """tools/learn/slot/seg_train.py - 선 픽셀 구분 모델 학습 (WSL GPU, 이어 하기)
 
-역할: 시뮬 학습 파일 + 학습 날짜 실물 주행 (config real.train_days, REAL_FRAC 만큼) 으로 SegNet 을 학습한다.
-      한 바퀴 (시뮬 학습 자료 한 번) 마다 시뮬 val 손실을 재고 저장. 가장 좋은 바퀴를 best.pt, 끝나면
-      model.onnx (메인 PC 에서 cv2.dnn 으로 읽음) 로 낸다.
-출력: <out>/models/<TAG>/ckpt.pt (이어 하기), best.pt, model.onnx, log.txt
+역할: 시뮬 학습 파일 + 고른 장소의 실물 학습 주행 (config real: 도면 정답, 평가 전용 주행 제외) 으로 SegNet 을
+      학습한다. 한 바퀴 (시뮬 학습 자료 한 번) 마다 시뮬 val 손실을 재고 저장. 가장 좋은 바퀴를 best.pt,
+      끝나면 model.onnx (메인 PC 에서 cv2.dnn 으로 읽음) 로 낸다.
+출력: <out>/models/<TAG>/ckpt.pt (이어 하기), best.pt, model.onnx, log.txt,
+      train.json (학습에 쓴 장소·주행 = seg_eval 이 "본 장소 / 처음 보는 장소" 를 가르는 근거)
 이어 하기: 같은 명령을 다시 실행하면 ckpt.pt 의 다음 바퀴부터.
-실행: python3 tools/learn/slot/seg_train.py TAG [REAL_FRAC]   (예: real100 1.0, synth 0)
+실행: python3 tools/learn/slot/seg_train.py TAG [장소,장소]
+      (예: map_main main / map_sub sub / map_both main,sub / 장소 없이 = 시뮬만)
 """
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import glob  # 파일 찾기
+import json  # 학습에 쓴 장소 기록
 import os  # 경로
 import sys  # 인자
 import time  # 걸린 시간
@@ -57,7 +60,7 @@ def export(model, path, shape, opset):
     torch.onnx.export(model, x, path, dynamo=False, opset_version=opset)
 
 
-def main(tag, frac='1.0'):
+def main(tag, sites=''):
     cfg = load_cfg()
     tc, ignore = cfg['train'], cfg['label']['ignore']
     root = os.path.join(REPO, cfg['out'])
@@ -66,7 +69,20 @@ def main(tag, frac='1.0'):
     mult, dev = multiple(tc['widths']), 'cuda' if torch.cuda.is_available() else 'cpu'
     synth = sorted(glob.glob(os.path.join(root, 'synth', 'train_*.npz')))
     val = sorted(glob.glob(os.path.join(root, 'synth', 'val_*.npz')))
-    runs = real_files(root, cfg['real']['train_days'], float(frac), tc['seed'])
+    sites = [s for s in sites.split(',') if s]  # 빈 값 = 시뮬만
+    runs = real_files(root, cfg['real'], sites, 'train')
+    rec = {'sites': sites, 'runs': [os.path.basename(r) for r in runs]}
+    note = os.path.join(out, 'train.json')
+    if os.path.exists(
+        note
+    ):  # 이어 하기: 같은 자료로만 (다른 자료면 표의 장소 표시가 틀려짐)
+        with open(note) as f:
+            if json.load(f) != rec:
+                raise SystemExit(
+                    f'[{tag}] 이미 다른 자료로 학습한 TAG: {note} (새 TAG 를 쓰세요)'
+                )
+    with open(note, 'w') as f:
+        json.dump(rec, f)
     model = SegNet(tc['widths']).to(dev)
     opt = torch.optim.AdamW(
         model.parameters(), tc['lr'], weight_decay=tc['weight_decay']
@@ -79,7 +95,7 @@ def main(tag, frac='1.0'):
         opt.load_state_dict(c['opt'])
         state = c['state']
     print(
-        f'[{tag}] 시뮬 {len(synth)} 파일, 실물 {len(runs)} 주행, 장치 {dev}, '
+        f'[{tag}] 시뮬 {len(synth)} 파일, 실물 {sites or "없음"} {len(runs)} 주행, 장치 {dev}, '
         f'바퀴 {state["epoch"]}/{tc["epochs"]} 부터',
         flush=True,
     )

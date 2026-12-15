@@ -63,8 +63,10 @@ def rows_case(lot, arg, jit):
     return extra, f'rows {rows}, {text}'
 
 
-def search_node(row, name, yaw_off, near):
-    """Return the perp_search node spec of perpendicular row; name = node name."""
+def search_node(row, name, yaw_off, near, gear=1):
+    """Return the perp_search node spec of perpendicular row; name = node name, gear =
+    the parking entry gear (rear -1: measure again from close by first, perp_near).
+    """
     slot = first_slot(row)
     _, _, _, depth, width = perp_slot(row, slot)  # 표준 직각 칸 (그 줄 칸 크기)
     return (
@@ -78,6 +80,7 @@ def search_node(row, name, yaw_off, near):
             'slot_side': perp_side(row, slot),
             'laser_yaw_offset_deg': yaw_off,
             'near_correction': near,
+            'entry_gear': gear,
         },
     )
 
@@ -141,10 +144,14 @@ def more_nodes(lot, arg, extra, yaw_off, near):
     if not rows:  # 예전: 3b 면 perp_search 하나
         row = lot.perp.get(arg['row'])
         find = extra.get('search') == 'perp'
-        return [search_node(row, 'perp_search', yaw_off, near)] if find else []
+        gear = GEARS.get(arg['park_type'], 1)
+        return [search_node(row, 'perp_search', yaw_off, near, gear)] if find else []
     perp = [n for n in rows if n in lot.perp]
     par = [n for n in rows if n in lot.rows]
-    out = [search_node(lot.perp[n], f'perp_search_{n}', yaw_off, near) for n in perp]
+    gear = GEARS.get(arg['park_type'], 1)  # 직각 진입 기어 (평행 정답이면 전면 = 1)
+    out = [
+        search_node(lot.perp[n], f'perp_search_{n}', yaw_off, near, gear) for n in perp
+    ]
     if extra.get('park_node') == 'perp_park' and par:  # 정답 직각 -> 평행 쪽 추가
         out += par_nodes(lot, arg, par[0], yaw_off, near)
     elif extra.get('park_node') != 'perp_park' and perp:  # 정답 평행 -> 직각 주차 추가

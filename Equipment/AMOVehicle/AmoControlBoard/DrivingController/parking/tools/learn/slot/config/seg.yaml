@@ -62,9 +62,12 @@ label:
   match_tol: 0.020                   # 확정 칸 변에서 이 안의 선만 칸 줄의 선으로 봄 (m)
   angle_tol: 10.0                    # 칸 방향과 나란 / 수직으로 보는 각도 한도 (deg)
   curb_out: 0.10                     # 연석 쪽 선 바깥 이 폭까지 선 없음 (m, 예전 3 칸 판 = 판 끝·벽)
-real:
-  train_days: ['20261207', '20261208']   # 학습에 쓰는 주행 날짜 (bag 폴더 이름 앞)
-  eval_days: ['20261209']                # 평가에만 쓰는 날짜
+real:                                # 실물 주행 자료 (seg_data.real_files): 도면 정답만 씀 (룰 정답 real/ 은 안 씀)
+  dir: real_map                      # 정답 폴더 (out 아래, label_map.py 가 만듦)
+  sites:                             # 장소 이름: bag 이름에 이 글자 중 하나가 들어 있음
+    main: [_lot_, _main_]            # 메인 공간 (12-11 이름은 lot, 12-14 부터 main)
+    sub: [_sub_]                     # 서브 공간
+  hold: 3                            # 장소마다 이름 순서로 이 번째 주행마다 평가 전용 (학습에 절대 안 씀)
 overlay:
   count: 20                          # 겹친 그림 장 수
   scale: 2                           # 그림 확대 배수

@@ -9,8 +9,8 @@ import pytest  # 건너뛰기
 
 # --- 로컬 ---------------------------------------------------------------------
 import seg_data as sdt  # 시험 대상
-import seg_eval as sev
 import seg_model as sm
+import seg_score as ssc
 import torch  # 모델
 
 IGNORE = 255
@@ -77,8 +77,8 @@ def test_model_learns_a_line_and_scores():
         opt.zero_grad()
         loss.backward()
         opt.step()
-    p = sev.predict(model.eval(), d, 4, 4, 'cpu') >= 0.5
-    _, _, f1 = sev.score(sev.counts(p, d['label'], IGNORE))
+    p = ssc.predict(model.eval(), d, 4, 4, 'cpu') >= 0.5
+    _, _, f1 = ssc.score(ssc.counts(p, d['label'], IGNORE))
     assert f1 > 0.9
 
 
@@ -88,4 +88,4 @@ def test_onnx_export_runs_in_cv2(tmp_path):
 
     path = str(tmp_path / 'm.onnx')
     seg_train.export(sm.SegNet(WIDTHS), path, (2, 24, 12), 13)
-    assert float(sev.onnx_ms(path, (2, 24, 12), 2)) >= 0.0
+    assert float(ssc.onnx_ms(path, (2, 24, 12), 2)) >= 0.0

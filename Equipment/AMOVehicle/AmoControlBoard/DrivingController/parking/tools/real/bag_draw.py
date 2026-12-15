@@ -2,7 +2,8 @@
 
 역할: 위에서 본 판 그리기 (View: odom m -> 왼쪽 판 px, 10 cm 격자, rect: 사각형), 글자 (Writer: 한글은 PIL + 한글
       글꼴 (fc-match), 없으면 OpenCV 영어), 상태 이름 -> 한글 이름과 하는 일 (state_ko), 계획 경로를 전진·후진 구간으로
-      나누기 (path_segments) 와 지금 위치 (track), 영상에 담을 시간 구간 (drive_span).
+      나누기 (path_segments) 와 지금 위치 (track), 영상에 담을 시간 구간 (drive_span), 직각 탐색 재생
+      (perp_eval) 의 지도 그림 (perp_map).
 실행: 라이브러리 (bag_video 에서 호출).
 """
 
@@ -138,3 +139,28 @@ def drive_span(ev, first, last, before=1.0, after=3.0):
         or [moves[-1]]
     )
     return start, min(last, ends[0] + after)
+
+
+def perp_map(path, lines, cells, track, m0, divs):
+    """Save a map top view of a perpendicular search (perp_eval): map dividers divs
+    gray, seen lines (search frame, start = map pose m0) white, lidar cells red,
+    robot track green.
+    """
+    s, x0, y0, w, h = 600, 0.3, 0.6, 1.5, 0.75
+    img = np.full((int(h * s), int(w * s), 3), 40, np.uint8)
+
+    def px(p, frame=m0):
+        x, y, _ = compose(frame, (p[0], p[1], 0.0))
+        return int((x - x0) * s), int((y0 + h - y) * s)
+
+    for a, b in divs:
+        cv2.line(img, px(a, (0.0, 0.0, 0.0)), px(b, (0.0, 0.0, 0.0)), (120,) * 3, 3)
+    for th, d, s0, s1 in lines:
+        e = np.array([math.cos(th), math.sin(th)])
+        n = np.array([-math.sin(th), math.cos(th)])
+        cv2.line(img, px(e * s0 + n * d), px(e * s1 + n * d), (255, 255, 255), 2)
+    for p in cells:
+        cv2.circle(img, px(p), 2, (0, 0, 255), -1)
+    for a, b in zip(track[:-1], track[1:], strict=True):
+        cv2.line(img, px(a), px(b), (0, 200, 0), 2)
+    cv2.imwrite(path, img)

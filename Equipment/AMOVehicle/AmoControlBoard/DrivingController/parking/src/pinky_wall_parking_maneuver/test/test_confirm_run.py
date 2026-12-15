@@ -95,7 +95,9 @@ def perp_core(monkeypatch, xs):
         x = next(feed)
         if x is None:
             return []
-        return [NS(cx=x, cy=0.3, free=True, x0=x - 0.075, x1=x + 0.075, q0=0.2, yaw=0)]
+        c = NS(cx=x, cy=0.3, free=True, x0=x - 0.075, x1=x + 0.075, q0=0.2, yaw=0)
+        c.one = False  # 쌍으로 찾은 후보
+        return [c]
 
     monkeypatch.setattr(psc, 'find_perp', find)
     monkeypatch.setattr(psc, 'entrance', lambda *a: None)
