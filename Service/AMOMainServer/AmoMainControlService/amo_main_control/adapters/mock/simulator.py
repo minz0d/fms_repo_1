@@ -136,12 +136,14 @@ class Simulator:
             return
         del self._trips[car.vehicle_id]
         home = car.drive.target_kind == TargetKind.DEPOT
+        at_depot = car.drive.target_place_key == self.fms.ctx.settings.depot_place_key
         self.link.arrive(car.vehicle_id)
         if home:
             self.link.dock(car.vehicle_id)
             bay = self._bays.get(car.vehicle_id)
-            if bay:  # From the aisle end into its bay (a turn on the spot).
+            if bay and at_depot:  # From the aisle end into its bay (turn on the spot).
                 car.x_m, car.y_m = SIM_PLACES[bay]
+            # At a waiting stand the car stays where it stopped, on the lane.
 
     def _trip(self, car: MockCar) -> Trip | None:
         """The trip for the car's current drive command, planned when it changes."""

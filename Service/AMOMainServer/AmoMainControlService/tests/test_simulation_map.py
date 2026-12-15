@@ -91,3 +91,26 @@ def test_cars_keep_their_distance_on_the_road() -> None:
                 for b in cars[i + 1 :]:
                     closest = min(closest, math.dist((a.x_m, a.y_m), (b.x_m, b.y_m)))
         assert closest > 0.1
+
+
+def test_with_stands_idle_cars_wait_on_the_road_not_in_their_bays() -> None:
+    """A car that reaches a stand stays there; only the depot leads to a bay."""
+    import math
+
+    stack = ExitStack()
+    settings = Settings(
+        simulation=True, dev_password='pw', use_stands=True, sim_ride_every_s=150.0
+    )
+    runtime = build(settings, stack)
+    with stack:
+        sim = runtime.simulator
+        stands = {k: SIM_PLACES[k] for k in GRAPH.places_of('stand')}
+        seen: set[str] = set()
+        for _ in range(900):
+            sim.step(1.0)
+            for car in sim.link.cars.values():
+                for key, point in stands.items():
+                    idle = car.drive is None and car.speed_mps == 0.0
+                    if idle and math.dist((car.x_m, car.y_m), point) < 0.02:
+                        seen.add(key)
+        assert seen  # Some car waited at a stand, standing on it.
