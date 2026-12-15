@@ -38,7 +38,12 @@ def main() -> int:
     window = MainWindow(api, load(os.environ.get('AMO_MAP_FILE')))
 
     def sign_in() -> bool:
-        dialog = LoginDialog(api, api.server if api.token else default_server())
+        dialog = LoginDialog(
+            api,
+            api.server if api.token else default_server(),
+            email=os.environ.get('AMO_FMS_EMAIL', ''),
+            password=os.environ.get('AMO_FMS_PASSWORD', ''),
+        )
         return dialog.exec() == QDialog.DialogCode.Accepted
 
     def signed_out(why: str) -> None:

@@ -130,3 +130,16 @@ def test_vehicles_are_redrawn_without_touching_the_map(window) -> None:
     before = len(win.map.scene().items())
     api.snapshot.emit(win.snapshot)
     assert len(win.map.scene().items()) == before
+
+
+def test_login_dialog_is_prefilled_from_the_given_account(qtbot) -> None:
+    from amo_admin.api import FmsApi
+    from amo_admin.net.client import Server
+    from amo_admin.ui.login import LoginDialog
+
+    dialog = LoginDialog(
+        FmsApi(), Server('127.0.0.1', 18087), email='admin@amo.local', password='pw'
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.email.text() == 'admin@amo.local'
+    assert dialog.password.text() == 'pw'

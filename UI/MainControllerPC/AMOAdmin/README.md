@@ -47,6 +47,7 @@ uv run ruff format --check . && uv run ruff check .
 | 환경 변수 | 내용 |
 | --- | --- |
 | `AMO_FMS_HOST`, `AMO_FMS_PORT` | 로그인 창의 기본 서버 주소(기본 `127.0.0.1:18087`) |
+| `AMO_FMS_EMAIL`, `AMO_FMS_PASSWORD` | 로그인 창에 미리 채울 이메일과 비밀번호(개발용; `amo-fms` CLI와 같은 이름). 비밀번호는 저장하지 않는다 |
 | `AMO_MAP_FILE` | 그릴 지도 JSON 파일(없으면 설치된 `amode-map`의 현재 지도) |
 
 | 파일 | 내용 |
