@@ -118,6 +118,7 @@ class RoadGraph:
             p['id']: ((float(p['point'][0]), float(p['point'][1])), p.get('lanelet'))
             for p in doc.get('places', ())
         }
+        self.place_kinds = {p['id']: p.get('kind', '') for p in doc.get('places', ())}
         self.stop_lines = tuple(
             StopLine(
                 s['id'],
@@ -200,6 +201,10 @@ class RoadGraph:
         lanes = [k for k, v in self.lanes.items() if v.road not in ('junction', 'link')]
         lane_id, s, _ = self.locate(point, lanes)
         return lane_id, s
+
+    def places_of(self, kind: str) -> tuple[str, ...]:
+        """Place ids of one kind (stop, stand, depot, depot_bay), in map order."""
+        return tuple(k for k, v in self.place_kinds.items() if v == kind)
 
     @property
     def cargo_lanes(self) -> frozenset[str]:

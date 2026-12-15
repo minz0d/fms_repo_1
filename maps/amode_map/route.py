@@ -63,6 +63,10 @@ def plan(
 
     With change_at_start False the route keeps its lane at the start point, so a
     vehicle that cannot change lane yet is routed to a later change or around.
+
+    Costs are kept to the micrometre, so routes of equal length are told apart
+    by search order and not by float noise: planning again through a route's
+    waypoints then gives the same lanes (the lane change is the earliest one).
     """
     if start[0] in closed or goal[0] in closed:
         raise NoRoute('start or goal lane is closed')
@@ -85,7 +89,7 @@ def plan(
         for nxt in lane.successors:
             if nxt not in closed:
                 seq += 1
-                step = cost + lane.length - s
+                step = round(cost + lane.length - s, 6)
                 heapq.heappush(todo, (step, seq, nxt, 0.0, 'follow', here))
         if via != 'follow' or (not change_at_start and not legs):
             continue  # One lane change per lanelet; none at a held start.
@@ -96,7 +100,7 @@ def plan(
             if land > graph.lanes[other].length:
                 continue
             seq += 1
-            step = cost + CHANGE_M + CHANGE_PENALTY_M
+            step = round(cost + CHANGE_M + CHANGE_PENALTY_M, 6)
             leg = Leg(lane_id, s, s, via)
             heapq.heappush(todo, (step, seq, other, land, side, [*legs, leg]))
     raise NoRoute(f'no route from {start[0]} to {goal[0]}')
