@@ -97,6 +97,7 @@ class VehicleAgent:
         self.route: list[tuple[str, float]] = []  # Its route from Main Control.
         self.mission = ''  # Brain mission name of that drive.
         self.halted = False
+        self.stop_reason = 'NONE'
         self.map_pose: tuple[float, float, float] | None = None
         self.speed = 0.0
         self.battery_pct = battery_fixed_pct
@@ -167,7 +168,8 @@ class VehicleAgent:
                 self._result(msg, 'ACCEPTED')
                 self.send_mission(json.dumps({'cmd': 'stop'}))
                 self.halted = True
-                self._event(msg, 'STOPPED', stop_reason='OPERATOR')
+                self.stop_reason = getattr(msg, 'reason_code', '') or 'OPERATOR'
+                self._event(msg, 'STOPPED', stop_reason=self.stop_reason)
                 self._result(msg, 'COMPLETED')
             elif kind == 'RESUME':
                 self._result(msg, 'ACCEPTED')
@@ -328,7 +330,7 @@ class VehicleAgent:
             msg.vehicle_id, msg.epoch = self.vehicle_id, self.epoch
             msg.dispatch_id = int(self.drive.dispatch_id) if self.drive else 0
             msg.seq, msg.state = next(self._seq['status']), self.state
-            msg.stop_reason = 'OPERATOR' if self.halted else 'NONE'
+            msg.stop_reason = self.stop_reason if self.halted else 'NONE'
             if self.map_pose is not None:
                 msg.x_m, msg.y_m, msg.yaw_rad = self.map_pose
             else:
