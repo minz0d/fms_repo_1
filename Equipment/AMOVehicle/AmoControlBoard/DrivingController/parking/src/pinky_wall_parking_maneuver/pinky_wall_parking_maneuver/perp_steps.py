@@ -39,8 +39,9 @@ class PerpSteps:
         self.cells, job = occ, self.t0  # 정렬 계획도 같은 격자, 이 계획이 속한 주차
         time.sleep(max(0.0, self.p['settle'] - (self.now() - self.t0)))  # 다 멈춘 뒤
         t, why = self.now(), {}
-        self.gears = plan_perp(
-            self.odom, self.slot, occ, self.cp, self.op, self.sp, why=why
+        self.gears = self.test_drop(
+            plan_perp(self.odom, self.slot, occ, self.cp, self.op, self.sp, why=why),
+            why,
         )
         ok = 'ok' if self.gears else f'failed ({why["reason"]})'
         self.refit_max = max(0, len(self.gears or []) - 1)  # 첫 경로의 기어 바뀜 수
@@ -49,7 +50,7 @@ class PerpSteps:
             f'slot {self.sp.length:.3f} x {self.sp.width:.3f} m, entry '
             f'{self.sp.entry_gear:+d}, cells {len(occ)}'
         )
-        self.plan_done(job)  # 그 사이 멈췄으면 버림
+        self.plan_done(job, why.get('reason'))  # 그 사이 멈췄으면 버림
 
     def gear(self):
         """Return the number of the gear being driven (None when not in DRIVE)."""

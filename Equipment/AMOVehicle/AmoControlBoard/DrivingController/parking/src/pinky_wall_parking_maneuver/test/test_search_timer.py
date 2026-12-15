@@ -36,6 +36,7 @@ class Timer:
     def __init__(self, phase='CRUISE', end=None):
         self.phase, self.lock, self.out = phase, threading.Lock(), []
         self.odom, self.start = (1.3, 0.0, 0.0), (0.0, 0.0, 0.0)
+        self.origin = self.start  # max_dist 기준 (첫 출발)
         self.p = {'max_dist': 1.21, 'cruise_v': 0.03}
         keep = NS(turn=lambda pose: 0.0)
         self.core = NS(end=end, row_done=False, keep=keep)

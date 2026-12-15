@@ -75,10 +75,11 @@ def on_line(seen, known, pose, belief):
 class LotSeen:
     """Lines seen while searching (mixin of LotBase, uses its attributes)."""
 
-    def start_search(self, odom, join=None, **extra):
+    def start_search(self, odom, join=None, end_ok=False, **extra):
         """3b: start the row's perp_search and drive its search line at search speed.
         join = (gears, map pose) of the U-turn leg that ends on the search line (file
-        header), None = from beside the line.
+        header), None = from beside the line. end_ok: no way left on the line (search
+        again after a plan failure at the row end, slot_skip) = row end, not FAIL.
         """
         slow = replace(
             self.cp, v_max=self.cruise, v_slow=min(self.cp.v_slow, self.cruise)
@@ -90,6 +91,9 @@ class LotSeen:
             rest = forward(self.to_odom(self.join), self.to_odom(self.line[1]), slow)
             gears = gears + rest if gears and rest else None
             self.frames.append((self.search_node, self.to_odom(self.join)))
+        if not gears and end_ok:  # 줄 끝에서 다시 탐색: 남은 길 없음 = 줄 끝
+            self.record('search_again', **extra)  # 판단 기록 (slot_skip)
+            return self.after_row('no way left on the row (search again)', odom)
         self.asked = False  # 새 줄 탐색
         if gears:
             self.calls.append(f'{self.search_node}/start')

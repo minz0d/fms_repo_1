@@ -145,6 +145,7 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
             self.odom,
             SearchCore(self.p, self.fp, self.op),
         )  # 새 탐색 (출발 = 지금 odom)
+        self.origin = self.origin if self.take_skip() else self.odom  # max_dist 기준
         self.get_logger().info(
             f'lines seen up to {self.core.map.lp.far:.3f} m ahead, '
             f'slot dividers only from within {self.core.map.sure:.3f} m, '
@@ -163,7 +164,7 @@ class SlotSearchNode(SearchInputs, SearchReport, Node):
     def on_timer(self):
         if self.phase == 'CRUISE':
             far = (
-                math.hypot(self.odom[0] - self.start[0], self.odom[1] - self.start[1])
+                math.hypot(self.odom[0] - self.origin[0], self.odom[1] - self.origin[1])
                 > self.p['max_dist']
             )
             if self.core.end or far:  # 줄 끝 / 차선 놓침 / 너무 멀리 감 (매 주기)

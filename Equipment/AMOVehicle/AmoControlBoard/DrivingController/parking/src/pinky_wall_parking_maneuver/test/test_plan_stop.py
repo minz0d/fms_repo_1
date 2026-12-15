@@ -44,9 +44,10 @@ def fake(phase='PLAN', now=10.0, odom_t=0.0, plan_t=0.0):
         now=lambda: now,
         get_logger=lambda: logs,
         get_name=lambda: 'slot_parallel',
+        get_parameter=lambda name: SimpleNamespace(value=False),
     )
     node.set_phase = lambda ph: (setattr(node, 'phase', ph), node.seen.append(ph))
-    for name in ('plan_done', 'odom_lost', 'odom_fresh'):
+    for name in ('plan_done', 'odom_lost', 'odom_fresh', 'test_drop'):
         setattr(node, name, getattr(ParallelState, name).__get__(node))
     return node
 
@@ -95,7 +96,7 @@ def test_old_plan_dropped_after_new_start(monkeypatch, kind):
 def test_plan_fail_reported():
     node = fake()
     node.plan_done(1.0)
-    assert node.seen == ['FAIL']
+    assert node.seen == ['FAIL no path']
 
 
 @pytest.mark.parametrize(

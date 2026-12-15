@@ -4,7 +4,8 @@
 
 역할: odom 기록 (on_odom), 스캔 -> 찍힌 시각 자세로 점 -> SearchCore.scan (가까운 물체면 정지), 영상 ->
       SearchCore.image (칸 확정이면 STOP; 영상 간격·찍힌 시각 자세·풀기 = shot, 직각 탐색의 확정 뒤
-      다시 재기도 씀). (slot_search_node / perp_search_node 가 상속, 파일 200 줄 규칙)
+      다시 재기도 씀). 다시 시작할 때 지난번에 넘긴 칸 = 주차 계획 실패 칸 -> 건너뜀 (take_skip, slot_skip).
+      (slot_search_node / perp_search_node 가 상속, 파일 200 줄 규칙)
 방법: 노드는 실행 줄 1 개 (run 기본). 콜백은 차례로 돌고 lock 은 늘 비어 있어 스캔은 받는 즉시, 영상은
       image_period 마다 처리 = 12-14 까지와 같은 방식.
       (12-15 메인 PC: 실행 줄 2 개 (영상 줄 img_group + 센서 줄) 에서 영상 처리가 초당 3.9 -> 0.9~1.9
@@ -54,6 +55,19 @@ class SearchInputs:
         self.waiting = deque(maxlen=50)  # 영상 처리 중 받은 스캔 (10 Hz 로 5 s)
         self.lock = threading.Lock()  # 탐색 계산 (core) 을 바꾸는 동안
         self.img_group, self.img_t = MutuallyExclusiveCallbackGroup(), -1e9
+        # 건너뛸 칸 (odom), 줄 탐색 처음 출발 (평행 max_dist 기준, take_skip)
+        self.skips, self.origin = [], None
+
+    def take_skip(self):
+        """At a search start (after self.core is made): a slot handed over since the
+        last start could not be parked (lot_drive starts the search again only after a
+        plan failure, slot_skip) -> skip it from now. Return True when searching the
+        same row again (keep self.origin).
+        """
+        last, self.sender.last = self.sender.last, None
+        self.skips += [] if last is None else [last]
+        self.core.skip = [relative(self.start, s) for s in self.skips]  # 탐색 기준
+        return last is not None
 
     def on_odom(self, msg):
         self.odom = (
