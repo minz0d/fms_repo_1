@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
         self.selected: int | None = None
         self.setWindowTitle('AMoDE 관제')
         self.resize(1400, 860)
+        labels.set_places({p.id: p.name for p in road.places if p.name})
         self.alerts = AlertPanel()
         self.map = FleetMap(road)
         self.layer_boxes: dict[str, QCheckBox] = {}

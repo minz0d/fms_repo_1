@@ -54,3 +54,12 @@ class StraightLineRoutes:
 
     def yard_lanes(self) -> frozenset[str]:
         return frozenset()
+
+    def places_of(self, kind: str) -> tuple[str, ...]:
+        return ()  # No map: no kinds, so no waiting stands.
+
+    def point_of(self, place_key: str) -> tuple[float, float] | None:
+        return self.places.get(place_key)
+
+    def lane_length(self, lane_id: str) -> float | None:
+        return None

@@ -129,7 +129,15 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
     link = MockVehicleLink(SIM_PLACES)
     sim_settings = SimSettings(ride_every_s=settings.sim_ride_every_s)
     routes = LaneRoutes(GRAPH, speed_mps=sim_settings.speed_mps)
-    fms = Fms(link, routes, lambda: datetime.now(UTC), store=store)
+    fms = Fms(
+        link,
+        routes,
+        lambda: datetime.now(UTC),
+        FmsSettings(
+            use_stands=settings.use_stands, junction_rule=settings.junction_rule
+        ),
+        store=store,
+    )
     link.attach(fms.reports, fms.links)
     simulator = Simulator(fms, link, sim_settings)
     simulator.start()
@@ -164,7 +172,11 @@ def _ros(settings: Settings, stack: ExitStack) -> Fms:
         link,
         routes,
         lambda: datetime.now(UTC),
-        FmsSettings(depot_place_key=settings.home_place_key),
+        FmsSettings(
+            depot_place_key=settings.home_place_key,
+            use_stands=settings.use_stands,
+            junction_rule=settings.junction_rule,
+        ),
         store=store,
     )
     link.attach(fms.reports, fms.links)

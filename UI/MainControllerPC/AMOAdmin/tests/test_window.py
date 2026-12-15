@@ -148,6 +148,8 @@ def test_login_dialog_is_prefilled_from_the_given_account(qtbot) -> None:
 def test_event_details_and_commands_read_in_korean() -> None:
     from amo_admin.ui import labels
 
+    labels.set_places({})  # Place names are tested on their own below.
+
     assert labels.event('INTERSECTION_HOLD') == '교차로·합류 대기'
     assert labels.event('SOMETHING_NEW') == 'SOMETHING_NEW'  # Never hidden.
     assert labels.event_detail('to=S2 lanes=9 eta=64 avoid=left_in_b') == (
@@ -174,3 +176,13 @@ def test_a_vehicle_held_at_a_junction_does_not_ask_for_the_operator() -> None:
     stopped = Vehicle(2, 'PINKY-02', 'TO_PICKUP', 'CONNECTED', stop_reason='OPERATOR')
     assert not held.needs_attention
     assert stopped.needs_attention
+
+
+def test_places_show_their_names(window) -> None:
+    from amo_admin.ui import labels
+
+    assert labels.place('S8') == '학교(S8)'
+    assert labels.place('X9') == 'X9'
+    assert labels.command_target('PICKUP S8') == '승차 학교(S8)'
+    assert labels.event_detail('to=S2 lanes=9') == '목적지 병원(S2) · 차로 9'
+    assert labels.command_target('DEPOT DEPOT') == '차량 대기소(DEPOT)'

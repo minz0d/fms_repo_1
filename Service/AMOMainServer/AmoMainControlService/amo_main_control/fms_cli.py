@@ -100,21 +100,48 @@ def _status(snapshot: dict[str, Any]) -> str:
             + (f'  [{v["unavailableReason"]}]' if v.get('unavailableReason') else '')
         )
     lines.append('rides:')
+    names = _place_names()
     for r in snapshot.get('requests', [])[-10:]:
-        lines.append('  ' + json.dumps(r, ensure_ascii=False))
+        pickup, dest = r.get('pickup'), r.get('destination')
+        lines.append(
+            f'  {r.get("id"):>4} {_place(pickup, names)} -> {_place(dest, names)}'
+            f'  {r.get("status")}'
+            + (f'  [{r["waitReason"]}]' if r.get('waitReason') else '')
+        )
     return '\n'.join(lines)
+
+
+def _place_names() -> dict[str, str]:
+    """S8 -> 학교, from the shared map; empty if the map package is missing."""
+    try:
+        from amode_map.export import to_dict
+    except ImportError:  # pragma: no cover - the map is a uv path dependency
+        return {}
+    return {p['id']: p['name'] for p in to_dict().get('places', ()) if p.get('name')}
+
+
+def _place(key: str | None, names: dict[str, str]) -> str:
+    if not key:
+        return '-'
+    return f'{names[key]}({key})' if key in names else key
 
 
 def _commands(snapshot: dict[str, Any], limit: int) -> str:
     """The newest commands first: what Main Control sent and what came back."""
     lines = ['commands (newest first):']
+    names = _place_names()
     for c in snapshot.get('commands', [])[:limit]:
         lines.append(
             f'  {c["id"]:>4} {str(c.get("vehicle") or "-"):<9} {c["type"]:<12} '
-            f'{str(c.get("target") or ""):<16} {c["status"]:<9} '
+            f'{_target(c.get("target"), names):<20} {c["status"]:<9} '
             f'{c.get("outcome") or ""}  {c["issuedAt"]}'
         )
     return '\n'.join(lines)
+
+
+def _target(text: str | None, names: dict[str, str]) -> str:
+    words = [_place(w, names) if w in names else w for w in (text or '').split()]
+    return ' '.join(dict.fromkeys(words))
 
 
 def _events(snapshot: dict[str, Any], limit: int) -> str:

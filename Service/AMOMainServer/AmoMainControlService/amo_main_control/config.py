@@ -29,6 +29,12 @@ def _domains(text: str) -> tuple[int, ...]:
     return domains
 
 
+def _rule(text: str) -> str:
+    if text not in ('occupancy', 'reservation'):
+        raise ValueError('AMO_TRAFFIC must be occupancy or reservation.')
+    return text
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     host: str = '0.0.0.0'
@@ -51,6 +57,10 @@ class Settings:
     # Where idle vehicles go (ROS mode). DEPOT needs the depot-aisle turn the
     # driving brain does not have yet (KC-154); a kerb stop avoids the yard.
     home_place_key: str = 'DEPOT'
+    # Idle vehicles wait at the map's stands (W1-W4) instead of going home.
+    use_stands: bool = False
+    # Junction and merge rule: occupancy (default) or reservation.
+    junction_rule: str = 'occupancy'
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -74,4 +84,6 @@ class Settings:
                 if n.strip()
             ),
             home_place_key=os.environ.get('AMO_HOME_PLACE', 'DEPOT'),
+            use_stands=os.environ.get('AMO_STANDS', '') == '1',
+            junction_rule=_rule(os.environ.get('AMO_TRAFFIC', 'occupancy')),
         )

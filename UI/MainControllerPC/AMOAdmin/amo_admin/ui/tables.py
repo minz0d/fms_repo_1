@@ -51,7 +51,8 @@ class HistoryTabs(QTabWidget):
 
     def show_snapshot(self, snapshot: Snapshot) -> None:
         _fill(self.requests, [
-            (str(r.id), r.pickup, r.destination or '-',
+            (str(r.id), labels.place(r.pickup),
+             labels.place(r.destination) if r.destination else '-',
              labels.REQUESTS.get(r.status, r.status))
             for r in snapshot.requests
         ])  # fmt: skip

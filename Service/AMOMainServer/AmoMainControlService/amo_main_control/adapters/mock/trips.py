@@ -201,3 +201,14 @@ class LaneRoutes:
 
     def yard_lanes(self) -> frozenset[str]:
         return self.graph.depot_lanes
+
+    def places_of(self, kind: str) -> tuple[str, ...]:
+        return self.graph.places_of(kind)
+
+    def point_of(self, place_key: str) -> tuple[float, float] | None:
+        place = self.graph.places.get(place_key)
+        return place[0] if place else None
+
+    def lane_length(self, lane_id: str) -> float | None:
+        lane = self.graph.lanes.get(lane_id)
+        return lane.length if lane else None

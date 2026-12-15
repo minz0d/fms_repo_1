@@ -64,7 +64,7 @@ def target_of(ctx: FmsContext, vehicle: Vehicle) -> Target | None:
             return Target(dispatch.id, TargetKind.DEST, request.destination)
         return None
     if vehicle.state in _HOME_FROM or vehicle.state is S.TO_DEPOT:
-        return Target(0, TargetKind.DEPOT, ctx.settings.depot_place_key)
+        return Target(0, TargetKind.DEPOT, ctx.home_for(vehicle))
     return None
 
 
@@ -99,7 +99,7 @@ def has_open_drive(ctx: FmsContext, vehicle: Vehicle, dispatch_id: int) -> bool:
 
 
 def send_home(ctx: FmsContext, vehicle: Vehicle) -> bool:
-    """MOVE_TO DEPOT, e.g. to override a drive to a cancelled pickup.
+    """MOVE_TO home (the depot or a stand), e.g. after a cancelled pickup.
 
     Commands reach the vehicle in order on one reliable topic, so a MOVE_TO
     PICKUP it has not started yet is followed by this one. If the vehicle may
@@ -109,7 +109,7 @@ def send_home(ctx: FmsContext, vehicle: Vehicle) -> bool:
         vehicle.needs_home = True
         return False
     vehicle.needs_home = False
-    depot = ctx.settings.depot_place_key
+    depot = ctx.home_for(vehicle)
     ctx.issue(
         vehicle,
         0,

@@ -229,6 +229,8 @@ class Fleet:
             FmsSettings(
                 reroute_every_s=1e9 if args.no_reroute else 3.0,
                 depot_place_key=args.home,
+                use_stands=args.stands,
+                junction_rule=args.traffic,
             ),
         )
         self.link.attach(self.fms.reports, self.fms.links)
@@ -435,6 +437,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         '--home', default='DEPOT', help='where idle vehicles go (AMO_HOME_PLACE)'
+    )
+    ap.add_argument(
+        '--stands',
+        action='store_true',
+        help='idle vehicles wait at the stands W1-W4 (AMO_STANDS=1)',
+    )
+    ap.add_argument(
+        '--traffic',
+        default='occupancy',
+        choices=('occupancy', 'reservation'),
+        help='junction and merge rule (AMO_TRAFFIC)',
     )
     ap.add_argument(
         '--keep-localizer',

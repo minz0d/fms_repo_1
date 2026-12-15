@@ -93,6 +93,12 @@ EVENTS = {
     'EMERGENCY_STOP': '비상 정지',
 }
 # Words in an event's detail (`key=value`, see Main Control snapshot.event_detail).
+# Why a vehicle waits at a junction or merge (reservation rule).
+HOLD_REASONS = {
+    'BUSY': '구역 사용 중',
+    'EXIT': '나갈 자리 없음',
+    'YIELD': '승객 탑승 차 먼저',
+}
 DETAIL_WORDS = {
     'to': '목적지',
     'lanes': '차로',
@@ -102,6 +108,7 @@ DETAIL_WORDS = {
     'rev': '경로 판',
     'zone': '구역',
     'after': '먼저 지나는 차',
+    'why': '대기 이유',
     'request': '호출',
     'command': '명령',
     'result': '응답',
@@ -137,6 +144,21 @@ DETAILS = {
     'DATABASE_UNAVAILABLE': '서버가 DB에 연결하지 못했습니다.',
     'NO_ANSWER': '서버가 응답하지 않습니다. 주소와 서버 실행을 확인하세요.',
 }
+
+
+# Place key -> name on the map (S8 -> 학교), set from the map when the window opens.
+PLACES: dict[str, str] = {}
+
+
+def set_places(names: dict[str, str]) -> None:
+    PLACES.clear()
+    PLACES.update(names)
+
+
+def place(key: str) -> str:
+    """`S8` -> `학교(S8)`: the name people know, the key the map shows."""
+    name = PLACES.get(key)
+    return f'{name}({key})' if name else key
 
 
 def state(code: str) -> str:
@@ -189,6 +211,10 @@ def _word_value(key: str, value: str) -> str:
         return STOP_REASONS.get(value, value)
     if key == 'zone':
         return ZONES.get(value, value)
+    if key == 'why':
+        return HOLD_REASONS.get(value, value)
+    if key in ('to', 'place'):
+        return place(value)
     return value
 
 
@@ -217,5 +243,8 @@ TARGET_WORDS = {
 
 def command_target(text: str) -> str:
     """`PICKUP S7` -> `승차 S7`; a stop reason is named the way the map names it."""
-    words = [STOP_REASONS.get(w, TARGET_WORDS.get(w, w)) for w in text.split()]
+    words = [
+        place(w) if w in PLACES else STOP_REASONS.get(w, TARGET_WORDS.get(w, w))
+        for w in text.split()
+    ]
     return ' '.join(dict.fromkeys(words))  # `DEPOT DEPOT` -> `차고`

@@ -16,6 +16,7 @@ from amo_main_control.application.records import Vehicle
 from amo_main_control.application.report_service import VehicleReportService
 from amo_main_control.application.ride_service import RideService
 from amo_main_control.application.routing import RouteService
+from amo_main_control.application.stands import StandService
 from amo_main_control.application.store import Store
 
 
@@ -29,9 +30,11 @@ class Fms:
         store: Store | None = None,
     ) -> None:
         self.ctx = FmsContext(store or Store(), link, routes, now, settings)
+        self.stands = StandService(self.ctx)
+        self.ctx.home_for = self.stands.home_for
         self.dispatch = DispatchService(self.ctx)
         self.routing = RouteService(self.ctx)
-        self.intersections = IntersectionService(self.ctx)
+        self.intersections = IntersectionService(self.ctx, self.routing)
         self.rides = RideService(self.ctx, self.dispatch)
         self.reports = VehicleReportService(
             self.ctx, self.dispatch, self.routing, self.intersections

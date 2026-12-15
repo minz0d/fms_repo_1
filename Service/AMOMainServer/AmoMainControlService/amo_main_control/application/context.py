@@ -45,6 +45,13 @@ class FmsSettings:
     dwell_s: float = 15.0  # Boarding or alighting, per stop.
     reserve_margin_s: float = 10.0  # A busy vehicle must win by this much.
     reroute_every_s: float = 3.0  # Least time between route checks per vehicle.
+    # Idle vehicles wait at the map's stands instead of the depot (stands.py).
+    use_stands: bool = False
+    stand_min_percent: float = 70.0  # Below this a vehicle goes to its bay.
+    # Junctions and merges: 'occupancy' (first at a free zone goes) or
+    # 'reservation' (planned order, room to leave, passengers first).
+    junction_rule: str = 'occupancy'
+    exit_room_m: float = 0.30  # Free road needed past a zone to be let in.
 
 
 class FmsContext:
@@ -61,6 +68,10 @@ class FmsContext:
         self.routes = routes
         self.now = now
         self.settings = settings or FmsSettings()
+        # Where a vehicle with no ride goes; `Fms` puts the stand rule here.
+        self.home_for: Callable[[Vehicle], str] = (
+            lambda _: self.settings.depot_place_key
+        )
         self._outbox: list[VehicleCommand] = []
         self._send_lock = threading.RLock()
         # Called after the transaction with a drive the vehicle will not do.

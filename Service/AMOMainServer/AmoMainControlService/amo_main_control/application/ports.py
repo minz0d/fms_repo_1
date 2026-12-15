@@ -65,3 +65,11 @@ class RouteEstimator(Protocol):
     def conflict_zones(self) -> tuple: ...  # amode_map.graph.ConflictZone, or ()
 
     def yard_lanes(self) -> frozenset[str]: ...  # The depot yard's lanes, or none.
+
+    def places_of(self, kind: str) -> tuple[str, ...]:
+        """Place keys of one map kind ('stop', 'stand'), or () without a map."""
+        ...
+
+    def point_of(self, place_key: str) -> tuple[float, float] | None: ...
+
+    def lane_length(self, lane_id: str) -> float | None: ...  # Metres, or None.

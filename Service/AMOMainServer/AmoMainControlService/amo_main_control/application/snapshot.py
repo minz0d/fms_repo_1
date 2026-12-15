@@ -144,7 +144,11 @@ def event_detail(store: Store, e: Event) -> str:
     elif t == 'ROUTE_CHANGED':
         words = {'blocked': d.get('blocked'), 'rev': d.get('revision_no')}
     elif t == 'INTERSECTION_HOLD':
-        words = {'zone': d.get('zone'), 'after': _vehicle_no(store, d.get('holder'))}
+        words = {
+            'zone': d.get('zone'),
+            'after': _vehicle_no(store, d.get('holder')),
+            'why': d.get('why'),
+        }
     elif t == 'INTERSECTION_GRANT':
         words = {'zone': d.get('zone')}
     elif t.startswith(('PASSENGER_', 'REQUEST_', 'DISPATCH_ENDED')):
