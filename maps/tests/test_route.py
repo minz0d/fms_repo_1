@@ -138,3 +138,53 @@ class RouteTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class YardTest(unittest.TestCase):
+    """The depot yard is a dead end with a turn on the spot: never a detour."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.graph = RoadGraph(to_dict())
+
+    def test_depot_is_not_a_shortcut_when_a_loop_lane_is_closed(self) -> None:
+        g = self.graph
+        with self.assertRaises(NoRoute):
+            plan(g, g.access('S9'), g.access('S2'), frozenset({'bottom_e'}))
+
+    def test_depot_lanes_are_used_to_and_from_the_depot(self) -> None:
+        g = self.graph
+        into = plan(g, g.access('S8'), g.access('DEPOT'))
+        out = plan(g, g.access('DEPOT'), g.access('S2'))
+        self.assertIn('depot_in', [leg.lane for leg in into.legs])
+        self.assertIn('depot_out', [leg.lane for leg in out.legs])
+        self.assertTrue(
+            g.depot_lanes >= {'depot_in', 'depot_aisle', 'depot_exit', 'depot_out'}
+        )
+
+
+class ConflictZoneTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.graph = RoadGraph(to_dict())
+
+    def test_junction_and_each_merge_are_zones_with_their_entries(self) -> None:
+        zones = {z.key: z for z in self.graph.conflict_zones()}
+        self.assertEqual(
+            set(zones), {'junction', 'merge-YL-W', 'merge-YL-N', 'merge-YL-E'}
+        )
+        junction = zones['junction']
+        self.assertEqual(junction.entries, {'w_eb', 'n_sb', 'e_wb'})
+        self.assertTrue(all(lane.startswith('x_') for lane in junction.lanes))
+        north = zones['merge-YL-N']
+        self.assertEqual(north.entries, {'n_nb_b'})
+        self.assertEqual(north.lanes, {'turn_n_to_top', 'top_in_c', 'top_in_b'})
+
+    def test_a_vehicle_waiting_at_the_kerb_past_the_merge_does_not_block_it(
+        self,
+    ) -> None:
+        north = next(z for z in self.graph.conflict_zones() if z.key == 'merge-YL-N')
+        self.assertTrue(north.occupies('top_in_c', 0.05))
+        self.assertFalse(north.occupies('top_in_c', 0.4))  # S11 is here.
+        self.assertTrue(north.occupies('top_in_b', 0.4))  # Priority traffic coming.
+        self.assertFalse(north.occupies('top_in_a', 0.1))

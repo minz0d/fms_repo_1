@@ -2,7 +2,8 @@
 
 A route follows lanelets and their successors; on a two-lane side it may change
 to the neighbouring lane once per lanelet, over CHANGE_M. Closed lanelets are
-never used, and cargo-only lanelets only when the start or goal is on one.
+never used; cargo-only lanelets and the depot yard only when the start or goal
+is on one (the yard needs a turn on the spot at its end, so it is no detour).
 Distances are metres along the route.
 """
 
@@ -65,9 +66,9 @@ def plan(
     """
     if start[0] in closed or goal[0] in closed:
         raise NoRoute('start or goal lane is closed')
-    cargo = graph.cargo_lanes
-    if start[0] not in cargo and goal[0] not in cargo:
-        closed = closed | cargo  # Cargo-only lanes are no shortcut.
+    for yard in (graph.cargo_lanes, graph.depot_lanes):
+        if start[0] not in yard and goal[0] not in yard:
+            closed = closed | yard  # No shortcut through a yard.
     seq = 0
     todo: list = [(0.0, seq, start[0], start[1], 'follow', [])]
     best: dict[tuple[str, float, bool], float] = {}
