@@ -1,8 +1,10 @@
 """tools/learn/slot/seg_data.py - 학습·평가 자료 읽기 (시뮬 파일 + 실물 주행)
 
-역할: 실물 주행 파일을 날짜로 나누고 (real_files) 묶어 읽고 (load), 학습 표본을 끝없이 낸다 (TrainStream:
-      시뮬 파일 순서를 섞어 한 파일씩 읽음 = 메모리 적게, 실물은 real_mix 비율로 섞음, 밝기 증강). 모델 입력
-      만들기 (to_input) 는 vision line_model 것을 씀 = 실행과 같은 입력.
+역할: 실물 주행 파일 (도면 정답) 을 장소와 학습 / 평가 몫으로 나누고 (real_files) 묶어 읽고 (load), 학습
+      표본을 끝없이 낸다 (TrainStream: 시뮬 파일 순서를 섞어 한 파일씩 읽음 = 메모리 적게, 실물은 real_mix
+      비율로 섞음, 밝기 증강). 모델 입력 만들기 (to_input) 는 vision line_model 것을 씀 = 실행과 같은 입력.
+      나누기: 장소 = bag 이름 속 글자들 (config real.sites), 장소마다 이름 순서로 hold 번째 주행마다 평가
+      전용 (어느 모델도 학습에 안 씀) -> "본 장소의 처음 보는 주행" 과 "처음 보는 장소" 를 같은 주행으로 잼.
 실행: 라이브러리 (seg_train.py, seg_eval.py, test_seg.py)
 """
 
@@ -20,16 +22,22 @@ from torch.utils.data import IterableDataset, get_worker_info  # 자료 흐름
 KEYS = ('gray', 'hidden', 'label', 'rule')  # 자료 파일 안 배열
 
 
-def real_files(root, days, frac=1.0, seed=0):
-    """Return labelled real run files of the given days (bag name prefixes); frac < 1
-    keeps that share of runs (random, fixed seed).
+def real_files(root, rc, sites, part):
+    """Return the labelled real run files of the sites (names in rc['sites']) for
+    part 'train' or 'eval': per site, every rc['hold']-th run by name is eval only.
+    Runs without a label (the map fit failed) are left out before the split.
     """
     out = []
-    for f in sorted(glob.glob(os.path.join(root, 'real', '*.npz'))):
-        if os.path.basename(f)[:8] in days and 'label' in np.load(f):
-            out.append(f)
-    n = int(np.ceil(frac * len(out)))
-    return sorted(np.random.default_rng(seed).permutation(out)[:n].tolist())
+    for site in sites:
+        runs = [
+            f
+            for f in sorted(glob.glob(os.path.join(root, rc['dir'], '*.npz')))
+            if any(m in os.path.basename(f) for m in rc['sites'][site])
+            and 'label' in np.load(f)
+        ]
+        held = runs[rc['hold'] - 1 :: rc['hold']]
+        out += held if part == 'eval' else [f for f in runs if f not in held]
+    return out
 
 
 def load(files):

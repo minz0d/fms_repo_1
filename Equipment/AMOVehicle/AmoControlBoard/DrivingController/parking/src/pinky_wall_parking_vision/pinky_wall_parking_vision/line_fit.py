@@ -17,6 +17,7 @@
       보인 구간 (s0, s1) 은 선분 끝을 맞춘 방향에 내린 범위. 새 설정값 없음 (LineParams 의 merge_d, res 만 씀).
       한계: 칸을 모으는 띠 반폭이 merge_d (8 mm) 로 고정. 가상 선 폭 4 ~ 20 mm 는 선 1 개·가운데 0.1 mm 안,
             30 mm 는 여러 선으로 갈림 (test_line_fit). 실물 테이프 10 mm 는 격자에서 10 ~ 14 mm 로 보임
+      lines_ahead = 한 장의 선을 앞 거리까지 잘라 지도 좌표로 (각 선의 가까운 끝 앞 거리와 함께)
 실행: 라이브러리 (line_extract 의 사진 한 장 선, line_map 의 사진 선·쌓은 지도 선이 모두 이 함수 하나를 씀)
 """
 
@@ -121,3 +122,22 @@ def fit_lines(top, lp):
         (first if len(members) == 1 else fit(top, members, lp))[:4]
         for first, members in lines
     ]
+
+
+def lines_ahead(pose, top, far, lp):
+    """Return the lines of one image's line mask top (taken at map pose) up to far
+    ahead, in the map frame: [((theta, d, s0, s1), ahead)], ahead = how far (m) in
+    front of the robot the closer end of the line is.
+    """
+    c, s, out = math.cos(pose[2]), math.sin(pose[2]), []
+    cut = np.ascontiguousarray(top[:, : int(far / lp.res) + 1])  # 앞 far 까지
+    for th, d, s0, s1 in fit_lines(cut, lp):
+        e, n = (math.cos(th), math.sin(th)), (-math.sin(th), math.cos(th))
+        ends = [(e[0] * v + n[0] * d, e[1] * v + n[1] * d) for v in (s0, s1)]
+        q = [(pose[0] + c * x - s * y, pose[1] + s * x + c * y) for x, y in ends]
+        t = math.remainder(th + pose[2], math.pi) % math.pi  # 지도 방향 [0, pi)
+        e, n = (math.cos(t), math.sin(t)), (-math.sin(t), math.cos(t))
+        a, b = sorted(e[0] * x + e[1] * y for x, y in q)
+        dd = n[0] * q[0][0] + n[1] * q[0][1]
+        out.append(((t, dd, a, b), min(x for x, _ in ends)))
+    return out

@@ -84,7 +84,7 @@ class LotBase(LotSeen):
         )
         self.keep = None  # 3b: 본 칸 입구 선 따라가기 (LaneKeep, odom 좌표)
         self.seen = []  # 평행 탐색이 본 차선 쪽 선 끝점들 (odom 좌표)
-        self.join = None  # U 턴에서 탐색 선에 올라서는 자세 (지도), 처음부터면 None
+        self.join = None  # 탐색 선에 올라서는 자세 (지도): U 턴 구간 끝 / search_path
         self.asked = False  # 3b: 길 끝에서 탐색 노드에 줄 끝을 알렸음
         named = self.plan is not None  # 줄마다 탐색 노드 (서비스·토픽 앞 이름)
         self.search_node = f'{SEARCH_NODE}_{row}' if named else SEARCH_NODE

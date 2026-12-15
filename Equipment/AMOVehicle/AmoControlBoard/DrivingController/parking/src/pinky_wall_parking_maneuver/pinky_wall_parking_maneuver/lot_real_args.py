@@ -45,7 +45,10 @@ def real_nodes(lot, arg, cam_file, yaw_off):
         plan_rows(lot, rows)  # 순서가 길과 안 맞으면 여기서 오류
     if perp and arg['park_type'] not in GEARS:
         raise ValueError(f'rows {rows}: park_type must be one of {sorted(GEARS)}')
-    specs = [search_node(lot.perp[n], f'perp_search_{n}', yaw_off, True) for n in perp]
+    gear = GEARS.get(arg['park_type'], 1)  # 직각 진입 기어 (후면 = 넘기기 전 다시 재기)
+    specs = [
+        search_node(lot.perp[n], f'perp_search_{n}', yaw_off, True, gear) for n in perp
+    ]
     if perp:
         specs.append(perp_park(lot, arg, perp[0], yaw_off, True))
     if par:

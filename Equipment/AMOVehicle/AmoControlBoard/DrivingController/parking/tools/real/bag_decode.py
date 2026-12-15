@@ -4,12 +4,15 @@
       (dec_*: LaserScan, Odometry, String, Path, PoseStamped, Vector3Stamped, PoseArray,
               CompressedImage, Twist, TFMessage),
       bag 폴더 -> 토픽별 시각 순서 목록 (load), 라이다 장착 자세 (mount, /tf_static), 시각 t 의 값 (latest,
-      odom_at). 자세 곱은 패키지의 pose_math (ROS 없는 파일, 빌드 없이 저장소 경로로 import).
+      odom_at), 직각 탐색 시작 기록 (perp_start, lot_drive/debug). 자세 곱은 패키지의 pose_math (ROS 없는
+      파일, 빌드 없이 저장소 경로로 import).
 실행: 라이브러리.
 """
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import glob  # mcap 파일 찾기
+import json  # 기록 풀기
+import math  # 끝 없음
 import os  # 경로
 import sys  # 패키지 경로
 
@@ -133,3 +136,18 @@ def odom_at(od, t):
     a, b = od[i - 1], od[i]
     f = 0.0 if b[0] == a[0] else float(np.clip((t - a[0]) / (b[0] - a[0]), 0.0, 1.0))
     return a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), a[3] + f * (b[3] - a[3])
+
+
+def perp_start(bag):
+    """Return (search start time, its map pose, parked time or inf) from bag."""
+    start, parked = None, math.inf
+    for f in sorted(glob.glob(os.path.join(bag, '*.mcap'))):
+        for _, _, d in read_mcap(f, {'/lot_drive/debug'}):
+            rec = json.loads(dec_string(d))
+            if rec.get('event') == 'search_start' and rec.get('rule') == '3b':
+                start = start or (rec['t'], tuple(rec['pose']))
+            if rec.get('event') == 'parked':
+                parked = rec['t']
+    if start is None:
+        raise SystemExit('lot_drive/debug 에 직각 탐색 시작 (search_start, 3b) 없음')
+    return (*start, parked)

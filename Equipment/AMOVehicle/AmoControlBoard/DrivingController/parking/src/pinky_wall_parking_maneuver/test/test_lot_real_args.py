@@ -4,7 +4,8 @@
 
 확인: 1. rows 를 비우면 평행 탐색 + 평행 주차만, 칸 크기·탐색 거리는 지도 값 (시뮬과 같음), 실제 시계,
          탐색 노드는 핑키 압축 영상 + 카메라 파일
-      2. 줄 선택 룰 (rows N,PAR,P) 이면 직각 줄마다 탐색 노드 + 직각 주차 + 평행 쪽, 모두 실제 시계
+      2. 줄 선택 룰 (rows N,PAR,P) 이면 직각 줄마다 탐색 노드 + 직각 주차 + 평행 쪽, 모두 실제 시계,
+         탐색 노드도 주차 진입 기어를 받음 (후면 = 넘기기 전 다시 재기, perp_near)
       3. 길과 안 맞는 줄 순서, 직각 줄인데 park_type 이 틀리면 launch 시작 때 오류
       4. decider / policy_file (학습 정책), line_model (선 칸 고르기 모델) 은 평행 탐색 노드에만 감
 실행: python3 -m pytest src/pinky_wall_parking_maneuver/test/test_lot_real_args.py
@@ -81,6 +82,10 @@ def test_the_row_rule_adds_the_perpendicular_nodes():
     for name in ('perp_search_N', 'perp_search_P', 'slot_search'):
         assert by[name]['camera_file'] == CAM and by[name]['compressed'] is True
     assert by['perp_park']['entry_gear'] == 1  # front
+    assert by['perp_search_N']['entry_gear'] == 1  # 전면: 확정하면 바로 넘김
+    rear, _ = real_nodes(LOT, {**ARG, 'rows': 'N,PAR,P', 'park_type': 'rear'}, CAM, YAW)
+    gears = {n: p['entry_gear'] for _, n, p in rear if n.startswith('perp')}
+    assert gears == {'perp_search_N': -1, 'perp_search_P': -1, 'perp_park': -1}
     assert all(p['use_sim_time'] is False for p in by.values())
     assert drive['park_type'] == 'front'
 

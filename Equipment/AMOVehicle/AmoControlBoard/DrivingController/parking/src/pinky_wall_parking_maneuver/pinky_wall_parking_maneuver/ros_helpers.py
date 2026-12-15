@@ -22,7 +22,10 @@ from geometry_msgs.msg import (
     Twist,  # 속도 명령
 )
 from nav_msgs.msg import Path  # 경로
-from rclpy.executors import ExternalShutdownException  # launch 종료 (SIGINT 처리 후)
+from rclpy.executors import (
+    ExternalShutdownException,  # launch 종료 (SIGINT 처리 후)
+    MultiThreadedExecutor,  # 실행 줄 여럿 (탐색 노드: 영상 줄 + 센서 줄)
+)
 from rclpy.signals import SignalHandlerOptions  # Ctrl+C 직접 처리
 from rclpy.time import Time  # tf 최신
 
@@ -55,9 +58,10 @@ def lidar_mount(buf, frame, yaw_offset_deg):
     )
 
 
-def spin(node, period=0.1):
+def spin(node, period=0.1, threads=1):
     """Spin until Ctrl+C or shutdown, waking every period s (wall clock) so Ctrl+C is
-    seen even if sim time stops.
+    seen even if sim time stops. threads > 1: a multi-threaded executor (callbacks of
+    different callback groups run at the same time).
 
     rclpy.spin waits inside C until a callback is ready; with sim-time timers and a
     stopped /clock nothing becomes ready and KeyboardInterrupt (SignalHandlerOptions.NO)
@@ -69,16 +73,25 @@ def spin(node, period=0.1):
     ExternalShutdownException: also normal.
     """
     signal.signal(signal.SIGINT, signal.default_int_handler)
+    ex = MultiThreadedExecutor(num_threads=threads) if threads > 1 else None
+    if ex is not None:
+        ex.add_node(node)
     try:
         while rclpy.ok():
-            rclpy.spin_once(node, timeout_sec=period)
+            if ex is None:
+                rclpy.spin_once(node, timeout_sec=period)
+            else:
+                ex.spin_once(timeout_sec=period)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        if ex is not None:
+            ex.shutdown()  # 돌던 콜백이 끝날 때까지
 
 
-def run(make, args=None, halt=False):
+def run(make, args=None, halt=False, threads=1):
     """Run the node make() until Ctrl+C or shutdown (the shared body of each node's
-    main).
+    main). threads: executor threads (spin).
 
     halt: the node drives the robot, so Ctrl+C is handled here (SignalHandlerOptions.NO
           keeps publishing possible)
@@ -90,7 +103,7 @@ def run(make, args=None, halt=False):
     )
     node = make()
     try:
-        spin(node)
+        spin(node, threads=threads)
     finally:
         if halt:
             node.halt()  # Ctrl+C 에도 정지 명령

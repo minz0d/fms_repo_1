@@ -13,6 +13,7 @@
 import math  # 각도
 
 # --- 외부 라이브러리 ---------------------------------------------------------------
+import pytest  # 근사 비교
 from lot_drive_helpers import DT, MAP, ODOM0  # 지도, odom 원점, 주기
 
 # --- 이 패키지 ---------------------------------------------------------------------
@@ -56,3 +57,26 @@ def test_entrance_line_brings_the_drive_back():
     assert d.calls[-1] == 'perp_search/stop'  # 길 끝까지 감 (답을 기다림)
     d.on_search({'event': 'END', 'end': 'stopped'})
     assert d.state == 'EXITED'  # 줄 끝 (출구 차로) 에서 끝남
+
+
+def test_entrance_seen_from_the_start_does_not_steer_before_the_search_line():
+    """12-14 main N2: an entrance line from far divider stubs (direction off) came
+    0.5 s after the start; the drive must first take the map road onto the search line.
+    """
+    d = LotDrive(load_lot(MAP), 'front', 0.49, row='N', search=True)
+    d.begin(ODOM0, 0.0)
+    mouth = d.line[1][1] - d.offset  # N 줄 칸 입구 y (탐색 선에서 칸 쪽)
+    odom, t = ODOM0, 0.0
+    assert not d.joined(odom)  # 출발 선 = 탐색 선에서 약 96 mm 밖
+    while not d.joined(odom) and t < 60.0:
+        x = d.to_map(odom)[0]
+        far = (x - 0.4, mouth, math.pi + math.radians(-8.0))  # 0.4 m 앞, 방향 틀림
+        d.on_search({'event': 'image', 'entrance': list(d.to_odom(far))}, odom)
+        v, w = d.step(odom, t)
+        x, y, a = odom
+        odom = (x + v * DT * math.cos(a), y + v * DT * math.sin(a), a + w * DT)
+        t += DT
+    x, y, yaw = d.to_map(odom)
+    assert abs(y - d.line[1][1]) < 0.002  # 탐색 선에 붙음 (지도 길)
+    assert abs(math.remainder(yaw - math.pi, math.tau)) < math.radians(1.0)
+    assert d.join[1:] == pytest.approx(d.line[1][1:])  # 닿는 점 = 탐색 선 위, 선 방향

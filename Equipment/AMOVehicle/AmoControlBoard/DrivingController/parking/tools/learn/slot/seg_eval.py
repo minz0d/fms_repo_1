@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""tools/learn/slot/seg_eval.py - 선 픽셀 모델과 룰을 같은 평가 자료로 비교한 표
+"""tools/learn/slot/seg_eval.py - 선 픽셀 모델과 룰을 같은 평가 자료로 비교한 표 (시뮬 + 장소별 실물)
 
-역할: 모델마다 (TAG) 시뮬 val 에서 선 판정 기준값을 고르고 (F1 이 가장 큰 값), 그 값으로 시뮬 val 과 평가 날짜
-      실물 주행 (config real.eval_days) 의 칸 단위 점수를 룰과 나란히 낸다. 실물 "선" 정답은 룰이 본 선이라
-      실물 재현율은 룰에 유리함 -> 실물은 "선 없는 곳의 가짜 선 칸 (장당)" 과 룰과 같은 비율을 본다. 계산
-      시간은 model.onnx 를 cv2.dnn (CPU, 메인 PC 와 같은 방식) 으로 잰다.
+역할: 모델마다 (TAG) 시뮬 val 에서 선 판정 기준값을 고르고 (F1 이 가장 큰 값), 그 값으로
+      1. 시뮬 val 표: 정밀·재현·F1, 계산 시간 (model.onnx 를 cv2.dnn CPU 로 = 메인 PC 와 같은 방식)
+      2. 장소마다 실물 표: 그 장소의 평가 전용 주행 (config real.hold, 어느 모델도 학습에 안 쓴 주행) 에서
+         정밀·재현·F1, 선 없는 곳의 가짜 선 칸 (장당), 룰과 같은 비율. 정답 = 도면 정답 (label_map) 이라
+         룰도 같은 기준으로 잼. 모델 줄에는 그 장소가 "본 장소" (학습에 그 장소의 다른 주행을 씀) 인지
+         "처음 보는 장소" 인지 적음 (models/<TAG>/train.json).
 출력: 화면 표 + <out>/eval_<날짜시각>.md + 모델 옆 model.json (기준값 thr, 크기 배수 mult, 입력 격자 shape)
 실행: python3 tools/learn/slot/seg_eval.py TAG [TAG ...]
 """
@@ -14,159 +16,103 @@ import glob  # 파일 찾기
 import json  # 모델 옆 설정
 import os  # 경로
 import sys  # 인자
-import time  # 계산 시간, 파일 이름
+import time  # 파일 이름
 
 # --- 외부 라이브러리 ---------------------------------------------------------------
-import cv2  # ONNX 실행 (메인 PC 와 같은 방식)
 import numpy as np  # 배열
 import torch  # 모델
 
 # --- 로컬 ---------------------------------------------------------------------
-from seg_data import load, real_files, to_input
+from seg_data import load, real_files
 from seg_model import SegNet, multiple
+from seg_score import cells, counts, onnx_ms, predict, score
 from synth_data import REPO, load_cfg, side_file
 
-COLS = [
-    '방식',
-    '기준값',
-    '시뮬 정밀',
-    '시뮬 재현',
-    '시뮬 F1',
-    '실물 정밀',
-    '실물 재현',
-    '실물 가짜 선 칸/장',
-    '룰과 같음',
-    'ms/장',
-]
+SIM_COLS = ['방식', '기준값', '정밀', '재현', 'F1', 'ms/장']
+SITE_COLS = ['방식', '이 장소', '정밀', '재현', 'F1', '가짜 선 칸/장', '룰과 같음']
 
 
-def predict(model, d, mult, batch, dev):
-    """Return the line probability (N, H, W) of the model on arrays d."""
-    h, w = d['gray'].shape[1:]
-    out = []
-    with torch.no_grad():
-        for k in range(0, len(d['gray']), batch):
-            x = to_input(d['gray'][k : k + batch], d['hidden'][k : k + batch], mult)
-            p = torch.sigmoid(model(torch.from_numpy(x).to(dev)))
-            out.append(p[:, :h, :w].cpu().numpy())
-    return np.concatenate(out)
+def table(cols, rows):
+    """Return the markdown lines of a table."""
+    lines = ['| ' + ' | '.join(cols) + ' |', '|' + '---|' * len(cols)]
+    return lines + ['| ' + ' | '.join(str(v) for v in r) + ' |' for r in rows]
 
 
-def counts(pred, label, ignore):
-    """Return (tp, fp, fn, false cells on label 0) of a bool prediction."""
-    keep = label != ignore
-    line = label == 1
-    tp = int(np.sum(pred & line))
-    fp = int(np.sum(pred & keep & ~line))
-    return tp, fp, int(np.sum(~pred & line)), int(np.sum(pred & (label == 0)))
+def trained_on(out):
+    """Return the sites a model was trained on (train.json; [] if none or no file)."""
+    path = os.path.join(out, 'train.json')
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return json.load(f)['sites']
 
 
-def score(c):
-    """Return (precision, recall, F1) of counts c."""
-    tp, fp, fn = c[:3]
-    p, r = tp / max(tp + fp, 1), tp / max(tp + fn, 1)
-    return p, r, 2 * p * r / max(p + r, 1e-9)
+def site_row(tag, seen, pred, d, ignore):
+    """Return one line of a site table: scores of bool prediction pred on runs d."""
+    both, either = np.sum(pred & d['rule']), np.sum(pred | d['rule'])
+    n = len(d['label'])
+    agree = f'{both / max(either, 1):.3f}'
+    return [tag, seen, *cells(counts(pred, d['label'], ignore), n), agree]
 
 
-def row(name, thr, sim, real, n_real, agree, ms):
-    """Return the text cells of one table line."""
-    sp, sr, sf = score(sim)
-    rp, rr, _ = score(real) if n_real else (np.nan, np.nan, 0)
-    return [
-        name,
-        thr,
-        f'{sp:.3f}',
-        f'{sr:.3f}',
-        f'{sf:.3f}',
-        f'{rp:.3f}',
-        f'{rr:.3f}',
-        f'{real[3] / max(n_real, 1):.1f}',
-        agree,
-        ms,
-    ]
+def load_model(out, widths, dev):
+    """Return the best model of folder out, in eval mode."""
+    model = SegNet(widths).to(dev).eval()
+    model.load_state_dict(torch.load(os.path.join(out, 'best.pt'), map_location=dev))
+    return model
 
 
-def onnx_ms(path, shape, runs):
-    """Return the mean cv2.dnn CPU time (ms) of one frame."""
-    net = cv2.dnn.readNetFromONNX(path)
-    x = np.zeros((1, *shape), np.float32)
-    net.setInput(x)
-    net.forward()  # 처음 한 번은 준비 시간
-    t0 = time.perf_counter()
-    for _ in range(runs):
-        net.setInput(x)
-        net.forward()
-    return f'{(time.perf_counter() - t0) / runs * 1000:.1f}'
+def pick_thr(prob, label, ec, ignore):
+    """Return the candidate threshold with the best F1 of prob against label."""
+    cands = np.linspace(*ec['thresholds'][:2], int(ec['thresholds'][2]))
+    return max(cands, key=lambda t: score(counts(prob >= t, label, ignore))[2])
 
 
 def main(tags):
     cfg = load_cfg()
-    tc, ec, ignore = cfg['train'], cfg['eval'], cfg['label']['ignore']
-    root, dev = (
-        os.path.join(REPO, cfg['out']),
-        'cuda' if torch.cuda.is_available() else 'cpu',
-    )
+    tc, ec, rc, ignore = cfg['train'], cfg['eval'], cfg['real'], cfg['label']['ignore']
+    root = os.path.join(REPO, cfg['out'])
+    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     sim = load(sorted(glob.glob(os.path.join(root, 'synth', 'val_*.npz'))))
-    real = load(real_files(root, cfg['real']['eval_days']))
-    n_real = len(real.get('label', []))
-    empty = (0, 0, 0, 0)
-    rows = [
-        row(
-            '룰',
-            '-',
-            counts(sim['rule'], sim['label'], ignore),
-            counts(real['rule'], real['label'], ignore) if n_real else empty,
-            n_real,
-            '1.000',
-            '-',
-        )
-    ]
+    files = {s: real_files(root, rc, [s], 'eval') for s in rc['sites']}
+    real = {s: load(f) for s, f in files.items() if f}  # 평가 주행이 있는 장소만
+    sim_rows = [['룰', '-', *cells(counts(sim['rule'], sim['label'], ignore)), '-']]
+    site_rows = {
+        s: [site_row('룰', '-', d['rule'], d, ignore)] for s, d in real.items()
+    }
     mult = multiple(tc['widths'])
+    h, w = sim['gray'].shape[1:]
+    shape = (h + -h % mult, w + -w % mult)
     for tag in tags:
         out = os.path.join(root, 'models', tag)
-        model = SegNet(tc['widths']).to(dev).eval()
-        model.load_state_dict(
-            torch.load(os.path.join(out, 'best.pt'), map_location=dev)
-        )
+        model = load_model(out, tc['widths'], dev)
         ps = predict(model, sim, mult, tc['batch'], dev)
-        cands = np.linspace(
-            ec['thresholds'][0], ec['thresholds'][1], int(ec['thresholds'][2])
-        )
-        thr = max(cands, key=lambda t: score(counts(ps >= t, sim['label'], ignore))[2])
-        rc, agree = empty, '-'
-        if n_real:
-            pr = predict(model, real, mult, tc['batch'], dev) >= thr
-            rc = counts(pr, real['label'], ignore)
-            both, either = np.sum(pr & real['rule']), np.sum(pr | real['rule'])
-            agree = f'{both / max(either, 1):.3f}'
-        h, w = sim['gray'].shape[1:]
-        onnx, shape = os.path.join(out, 'model.onnx'), (h + -h % mult, w + -w % mult)
+        thr = pick_thr(ps, sim['label'], ec, ignore)
+        onnx = os.path.join(out, 'model.onnx')
         with open(side_file(onnx), 'w') as f:  # 실행 (vision line_model) 이 읽는 값
             json.dump({'thr': float(thr), 'mult': mult, 'shape': shape}, f)
-        ms = onnx_ms(
-            onnx,
-            (2, *shape),
-            ec['time_runs'],
-        )
-        rows.append(
-            row(
-                tag,
-                f'{thr:.2f}',
-                counts(ps >= thr, sim['label'], ignore),
-                rc,
-                n_real,
-                agree,
-                ms,
-            )
-        )
-        print(f'[eval] {tag} 끝', flush=True)
-    lines = ['| ' + ' | '.join(COLS) + ' |', '|' + '---|' * len(COLS)]
-    lines += ['| ' + ' | '.join(str(v) for v in r) + ' |' for r in rows]
-    note = (
-        f'시뮬 val {len(sim["label"])} 장, 실물 평가 {n_real} 장 '
-        f'({", ".join(cfg["real"]["eval_days"])}). 실물 재현은 룰에 유리 (정답 = 룰이 본 선).'
-    )
-    text = '\n'.join([note, '', *lines])
+        ms = onnx_ms(onnx, (2, *shape), ec['time_runs'])
+        sim_c = counts(ps >= thr, sim['label'], ignore)
+        sim_rows.append([tag, f'{thr:.2f}', *cells(sim_c), ms])
+        seen = trained_on(out)
+        for s, d in real.items():
+            pred = predict(model, d, mult, tc['batch'], dev) >= thr
+            mark = '본 장소' if s in seen else '처음 보는 장소'
+            site_rows[s].append(site_row(tag, mark, pred, d, ignore))
+        print(f'[eval] {tag} 끝 (학습 장소 {seen or "없음"})', flush=True)
+    text = [f'## 시뮬 val {len(sim["label"])} 장', '', *table(SIM_COLS, sim_rows)]
+    for s, d in real.items():
+        runs = ', '.join(os.path.basename(f)[:-4] for f in files[s])
+        text += [
+            '',
+            f'## 실물 {s}: 평가 전용 주행 {len(files[s])} 개, {len(d["label"])} 장',
+        ]
+        text += [
+            f'주행: {runs}. 정답 = 도면 정답.',
+            '',
+            *table(SITE_COLS, site_rows[s]),
+        ]
+    text = '\n'.join(text)
     print(text)
     path = os.path.join(root, time.strftime('eval_%Y%m%d_%H%M.md'))
     with open(path, 'w') as f:
