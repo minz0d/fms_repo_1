@@ -39,6 +39,7 @@ from amo_main_control.adapters.mock.simulator import (
 )
 from amo_main_control.adapters.mock.trips import LaneRoutes
 from amo_main_control.application.auth import AuthService
+from amo_main_control.application.context import FmsSettings
 from amo_main_control.application.fms import Fms
 from amo_main_control.application.snapshot import MemoryOperations
 from amo_main_control.application.store import Store
@@ -159,7 +160,13 @@ def _ros(settings: Settings, stack: ExitStack) -> Fms:
     link = RosVehicleLink(buses)
     stack.callback(link.close)
     routes = LaneRoutes(GRAPH, speed_mps=SimSettings().speed_mps)
-    fms = Fms(link, routes, lambda: datetime.now(UTC), store=store)
+    fms = Fms(
+        link,
+        routes,
+        lambda: datetime.now(UTC),
+        FmsSettings(depot_place_key=settings.home_place_key),
+        store=store,
+    )
     link.attach(fms.reports, fms.links)
     for vehicle_no in settings.vehicle_nos:
         if fms.store.vehicle_by_no(vehicle_no) is None:

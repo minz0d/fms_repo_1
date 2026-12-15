@@ -198,3 +198,6 @@ class LaneRoutes:
 
     def conflict_zones(self) -> tuple:
         return self.graph.conflict_zones()
+
+    def yard_lanes(self) -> frozenset[str]:
+        return self.graph.depot_lanes

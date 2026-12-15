@@ -51,3 +51,6 @@ class StraightLineRoutes:
 
     def conflict_zones(self) -> tuple:
         return ()
+
+    def yard_lanes(self) -> frozenset[str]:
+        return frozenset()

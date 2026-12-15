@@ -56,6 +56,67 @@ COMMAND_STATUS = {
     'FAILED': '실패',
     'EXPIRED': '만료',
 }
+COMMANDS = {
+    'MOVE_TO': '이동',
+    'APPLY_ROUTE': '경로 변경',
+    'STOP': '정지',
+    'RESUME': '재개',
+    'ENTER_WAIT': '대기 전환',
+    'CANCEL': '취소',
+}
+EVENTS = {
+    'CONNECTED': '연결',
+    'LINK_LOST': '연결 끊김',
+    'NEEDS_OPERATOR': '승인 필요',
+    'RESTART_APPROVED': '재출발 승인',
+    'OPERATOR_COMMAND': '운영자 명령',
+    'REQUEST_RECEIVED': '호출 접수',
+    'REQUEST_CANCELLED': '호출 취소',
+    'DISPATCH_ASSIGNED': '배차',
+    'DISPATCH_RESERVED': '곧 비는 차 대기',
+    'DISPATCH_ENDED': '배차 종료',
+    'ROUTE_PLANNED': '경로 계획',
+    'ROUTE_CHANGED': '경로 변경',
+    'INTERSECTION_HOLD': '교차로·합류 대기',
+    'INTERSECTION_GRANT': '교차로·합류 진입',
+    'PASSENGER_BOARDING': '탑승 확인',
+    'PASSENGER_ALIGHTING': '하차 확인',
+    'STATE_CHANGED': '상태 변경',
+    'STATE_MISMATCH': '상태 불일치',
+    'STATE_ADOPTED': '상태 맞춤',
+    'COMMAND_RESULT': '명령 응답',
+    'DEPARTED': '출발',
+    'ARRIVED': '도착',
+    'STOPPED': '정지',
+    'RESUMED': '재개',
+    'ROUTE_APPLIED': '경로 적용',
+    'EMERGENCY_STOP': '비상 정지',
+}
+# Words in an event's detail (`key=value`, see Main Control snapshot.event_detail).
+DETAIL_WORDS = {
+    'to': '목적지',
+    'lanes': '차로',
+    'eta': '예상(초)',
+    'avoid': '회피',
+    'blocked': '막힘',
+    'rev': '경로 판',
+    'zone': '구역',
+    'after': '먼저 지나는 차',
+    'request': '호출',
+    'command': '명령',
+    'result': '응답',
+    'from': '이전',
+    'state': '상태',
+    'place': '장소',
+    'stop': '이유',
+    'refused': '반영 안 함',
+}
+ZONES = {
+    'junction': 'T자 교차로',
+    'merge-YL-W': '서쪽 합류',
+    'merge-YL-N': '북쪽 합류',
+    'merge-YL-E': '동쪽 합류',
+}
 ACTIONS = {
     'stop': '정지',
     'resume': '재개',
@@ -107,3 +168,54 @@ def age(seconds: float | None) -> str:
     if seconds < 7200:
         return f'{seconds / 60:.0f}분 전'
     return '오래전'
+
+
+def command(code: str) -> str:
+    return COMMANDS.get(code, code)
+
+
+def event(code: str) -> str:
+    return EVENTS.get(code, code)
+
+
+def _word_value(key: str, value: str) -> str:
+    if key in ('state', 'from'):
+        return state(value)
+    if key == 'command':
+        return command(value)
+    if key == 'result':
+        return COMMAND_STATUS.get(value, value)
+    if key == 'stop':
+        return STOP_REASONS.get(value, value)
+    if key == 'zone':
+        return ZONES.get(value, value)
+    return value
+
+
+def event_detail(text: str) -> str:
+    """`to=S2 lanes=9` -> `목적지 S2 · 차로 9`; other text is shown as it is."""
+    words = [w.split('=', 1) for w in text.split()]
+    if not words or any(len(w) != 2 for w in words):
+        return text
+    if 'from' in dict(words) and 'state' in dict(words):
+        d = dict(words)
+        rest = [(k, v) for k, v in words if k not in ('from', 'state')]
+        head = f'{state(d["from"])} → {state(d["state"])}'
+        tail = [f'{DETAIL_WORDS.get(k, k)} {_word_value(k, v)}' for k, v in rest]
+        return ' · '.join([head, *tail])
+    return ' · '.join(f'{DETAIL_WORDS.get(k, k)} {_word_value(k, v)}' for k, v in words)
+
+
+TARGET_WORDS = {
+    'PICKUP': '승차',
+    'DEST': '목적지',
+    'DEPOT': '차고',
+    'WAIT_BOARDING': '탑승 대기',
+    'STOPPED_WAIT': '하차 대기',
+}
+
+
+def command_target(text: str) -> str:
+    """`PICKUP S7` -> `승차 S7`; a stop reason is named the way the map names it."""
+    words = [STOP_REASONS.get(w, TARGET_WORDS.get(w, w)) for w in text.split()]
+    return ' '.join(dict.fromkeys(words))  # `DEPOT DEPOT` -> `차고`

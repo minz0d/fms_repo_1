@@ -14,7 +14,7 @@ vehicles that stand on a lane.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 Position = tuple[str, float, float]
@@ -49,7 +49,11 @@ def inside(zone, position: Position | None) -> bool:
 
 
 def step(
-    zone, state: ZoneState, positions: Mapping[int, Position | None], now_s: float
+    zone,
+    state: ZoneState,
+    positions: Mapping[int, Position | None],
+    now_s: float,
+    driving: Collection[int] | None = None,
 ) -> Actions:
     """Update the zone's state for these positions; return the commands to send.
 
@@ -57,6 +61,11 @@ def step(
     it; 2. the zone is busy if someone holds it or stands inside it; 3. every
     vehicle that wants in is held while busy; when free, the first waiting one
     (the longest held first, else any) is granted and released.
+
+    `driving`: the vehicles on a drive. Only those want in: a vehicle boarding
+    at a kerb stop near the end of an entry lane (S1, S3 on G-3) is not about
+    to enter, and granting it the zone would block it for the grant timeout.
+    None: every vehicle counts (the rule on its own, in tests).
     """
     hold: list[int] = []
     release: list[int] = []
@@ -73,7 +82,11 @@ def step(
         if vid != state.holder and inside(zone, pos)
     ]
     busy = state.holder is not None or bool(busy_by)
-    waiting = [vid for vid, pos in positions.items() if wants_in(zone, pos)]
+    waiting = [
+        vid
+        for vid, pos in positions.items()
+        if wants_in(zone, pos) and (driving is None or vid in driving)
+    ]
     # Vehicles that drove on (or disappeared) are no longer held by this zone.
     for vid in list(state.held):
         if vid not in waiting and vid != state.holder:

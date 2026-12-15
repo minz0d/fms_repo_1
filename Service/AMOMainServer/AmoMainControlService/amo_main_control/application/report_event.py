@@ -9,7 +9,7 @@ from amo_main_control.application.messages import (
     VehicleEventReport,
 )
 from amo_main_control.application.records import Event
-from amo_main_control.domain.enums import ResultCode, VehicleEventType
+from amo_main_control.domain.enums import ResultCode, StopReason, VehicleEventType
 
 
 def report_event(
@@ -39,6 +39,12 @@ def report_event(
         event.epoch, event.seq = report.epoch, report.seq
     if isinstance(report, VehicleEventReport):
         event.state_from, event.state_to = report.state_from, report.state_to
+        if report.place_key:
+            event.details['place'] = report.place_key
+        if report.stop_reason is not StopReason.NONE:
+            event.details['stop_reason'] = str(report.stop_reason)
+    if isinstance(report, CommandResultReport):
+        event.details['result'] = str(report.result)
     if code is not ResultCode.APPLIED:
         event.details['reported'] = {
             'vehicleId': report.vehicle_id,

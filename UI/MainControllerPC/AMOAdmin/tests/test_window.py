@@ -143,3 +143,34 @@ def test_login_dialog_is_prefilled_from_the_given_account(qtbot) -> None:
     qtbot.addWidget(dialog)
     assert dialog.email.text() == 'admin@amo.local'
     assert dialog.password.text() == 'pw'
+
+
+def test_event_details_and_commands_read_in_korean() -> None:
+    from amo_admin.ui import labels
+
+    assert labels.event('INTERSECTION_HOLD') == '교차로·합류 대기'
+    assert labels.event('SOMETHING_NEW') == 'SOMETHING_NEW'  # Never hidden.
+    assert labels.event_detail('to=S2 lanes=9 eta=64 avoid=left_in_b') == (
+        '목적지 S2 · 차로 9 · 예상(초) 64 · 회피 left_in_b'
+    )
+    assert labels.event_detail('zone=merge-YL-N after=PINKY-03') == (
+        '구역 북쪽 합류 · 먼저 지나는 차 PINKY-03'
+    )
+    assert labels.event_detail('command=MOVE_TO from=IDLE state=TO_PICKUP') == (
+        '대기 → 승차지 이동 · 명령 이동'
+    )
+    assert labels.event_detail('MAIN_CONTROL') == 'MAIN_CONTROL'
+    assert labels.command_target('INTERSECTION_WAIT') == '교차로 대기'
+    assert labels.command_target('DEPOT DEPOT') == '차고'
+    assert labels.command_target('PICKUP S7') == '승차 S7'
+
+
+def test_a_vehicle_held_at_a_junction_does_not_ask_for_the_operator() -> None:
+    from amo_admin.model import Vehicle
+
+    held = Vehicle(
+        1, 'PINKY-01', 'TO_PICKUP', 'CONNECTED', stop_reason='INTERSECTION_WAIT'
+    )
+    stopped = Vehicle(2, 'PINKY-02', 'TO_PICKUP', 'CONNECTED', stop_reason='OPERATOR')
+    assert not held.needs_attention
+    assert stopped.needs_attention

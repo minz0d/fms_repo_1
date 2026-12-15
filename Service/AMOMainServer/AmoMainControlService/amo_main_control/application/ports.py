@@ -63,3 +63,5 @@ class RouteEstimator(Protocol):
         ...
 
     def conflict_zones(self) -> tuple: ...  # amode_map.graph.ConflictZone, or ()
+
+    def yard_lanes(self) -> frozenset[str]: ...  # The depot yard's lanes, or none.

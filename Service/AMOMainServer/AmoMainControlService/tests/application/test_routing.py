@@ -52,6 +52,25 @@ def events(fms, kind: str):
     return [e for e in fms.store.events if e.type == kind]
 
 
+def driving(fms, car, state=VehicleState.TO_PICKUP) -> None:
+    """Put a vehicle on a drive, as far as the intersection rule can tell."""
+    car.state = state
+    with fms.store.transaction() as store:
+        store.vehicles[car.vehicle_id].state = state
+
+
+def merge_held(fms, link, a, b) -> None:
+    """B on the top loop, A at the north yield line: A is held."""
+    on_lane(b, 'top_in_b', 0.2)
+    b.speed_mps = 0.08
+    link.publish_status()
+    driving(fms, a)
+    on_lane(a, 'n_nb_b', 0.30)
+    link.publish_status()
+    link.pump()
+    assert fms.store.vehicles[a.vehicle_id].stop_reason is StopReason.INTERSECTION_WAIT
+
+
 def ride(fms, pickup: str, dest: str, key: str = 'k1'):
     return fms.rides.request_ride(1, key, pickup, dest)
 
@@ -225,6 +244,7 @@ def test_merging_vehicle_is_held_while_loop_traffic_passes_then_released() -> No
     on_lane(b, 'top_in_b', 0.2)
     b.speed_mps = 0.08
     link.publish_status()
+    driving(fms, a)
     on_lane(a, 'n_nb_b', 0.30)  # 8 cm before the yield line.
     link.publish_status()
     link.pump()
@@ -249,3 +269,88 @@ def test_merging_vehicle_is_held_while_loop_traffic_passes_then_released() -> No
     assert len(resumes) == 1 and resumes[0].vehicle_id == a.vehicle_id
     assert not fms.store.vehicles[a.vehicle_id].stopped
     assert fms.intersections.states['merge-YL-N'].holder == a.vehicle_id
+
+
+def test_operator_stop_on_a_held_vehicle_is_not_undone_by_the_release() -> None:
+    fms, link, clock, a, b = world()
+    merge_held(fms, link, a, b)
+    fms.operator.stop(a.vehicle_id, account_id=1)  # The operator wants it to stay.
+    link.pump()
+    on_lane(b, 'top_in_c', 0.4)  # The merge is free now.
+    link.publish_status()
+    link.pump()
+    assert [
+        c for c in fms.store.commands.values() if c.type is CommandType.RESUME
+    ] == []
+    assert fms.store.vehicles[a.vehicle_id].stopped
+
+
+def test_vehicle_boarding_near_the_line_is_neither_held_nor_given_the_zone() -> None:
+    fms, link, clock, a, b = world()
+    on_lane(a, 'n_nb_b', 0.26)  # At S3, boarding: 12 cm before the yield line.
+    driving(fms, a, VehicleState.WAIT_BOARDING)
+    link.publish_status()
+    link.pump()
+    assert fms.intersections.states['merge-YL-N'].holder is None
+    on_lane(b, 'top_in_b', 0.2)
+    b.speed_mps = 0.08
+    link.publish_status()
+    link.pump()
+    assert [c for c in fms.store.commands.values() if c.type is CommandType.STOP] == []
+
+
+def test_snapshot_events_carry_their_facts_as_words() -> None:
+    from amo_main_control.application.snapshot import event_detail
+
+    fms, link, clock, a, b = world()
+    on_lane(b, 'left_in_b', 0.1)
+    link.publish_status()
+    ride(fms, 'S2', 'S5')
+    link.pump()
+    planned = [e for e in fms.store.events if e.type == 'ROUTE_PLANNED'][-1]
+    text = event_detail(fms.store, planned)
+    assert text.startswith('to=S2 lanes=') and 'avoid=left_in_b' in text
+    departed = [e for e in fms.store.events if e.type == 'DEPARTED'][-1]
+    assert 'command=MOVE_TO' in event_detail(fms.store, departed)
+    result = [e for e in fms.store.events if e.type == 'COMMAND_RESULT'][-1]
+    assert 'result=' in event_detail(fms.store, result)
+
+
+def test_a_vehicle_waiting_at_a_junction_is_not_detoured_around() -> None:
+    fms, link, clock, a, b = world()
+    on_lane(b, 'top_in_a', 0.2)
+    link.publish_status()
+    ride(fms, 'S2', 'S5')
+    link.pump()
+    on_lane(a, 'bottom_c', 0.05)
+    on_lane(b, 'left_in_b', 0.1)
+    driving(fms, b, VehicleState.TO_DEST)  # On a drive, standing: a red light.
+    b.speed_mps = 0.0
+    link.publish_status()
+    assert drives(fms, a.vehicle_id, CommandType.APPLY_ROUTE) == []
+
+
+def test_a_vehicle_inside_the_depot_yard_is_not_sent_on_a_new_ride() -> None:
+    fms, link, clock, a, b = world()
+    with fms.store.transaction() as store:
+        store.vehicles[b.vehicle_id].dispatch_enabled = True
+    on_lane(a, 'depot_aisle', 0.1)  # On its way into its bay.
+    driving(fms, a, VehicleState.TO_DEPOT)
+    on_lane(b, 'top_in_a', 0.2)  # Far away, but free.
+    link.publish_status()
+    request = ride(fms, 'S8', 'S2')
+    dispatch = fms.store.open_dispatch_of_request(request.id)
+    assert dispatch is not None and dispatch.vehicle_id == b.vehicle_id
+
+
+def test_home_place_can_be_a_kerb_stop_in_ros_mode() -> None:
+    import os
+
+    from amo_main_control.config import Settings
+
+    os.environ['AMO_HOME_PLACE'] = 'S9'
+    try:
+        assert Settings.from_env().home_place_key == 'S9'
+    finally:
+        del os.environ['AMO_HOME_PLACE']
+    assert Settings().home_place_key == 'DEPOT'

@@ -48,6 +48,9 @@ class Settings:
     # ROS 2 domains to serve /amo/register in (Pinky 1-4 = 30-33). Empty: no ROS.
     ros_domains: tuple[int, ...] = ()
     vehicle_nos: tuple[str, ...] = ('PINKY-01', 'PINKY-02', 'PINKY-03', 'PINKY-04')
+    # Where idle vehicles go (ROS mode). DEPOT needs the depot-aisle turn the
+    # driving brain does not have yet (KC-154); a kerb stop avoids the yard.
+    home_place_key: str = 'DEPOT'
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -70,4 +73,5 @@ class Settings:
                 ).split(',')
                 if n.strip()
             ),
+            home_place_key=os.environ.get('AMO_HOME_PLACE', 'DEPOT'),
         )

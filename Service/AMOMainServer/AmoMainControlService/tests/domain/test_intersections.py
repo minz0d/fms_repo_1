@@ -71,3 +71,10 @@ def test_a_held_vehicle_that_drove_on_is_released_not_forgotten() -> None:
     actions = rules.step(MERGE, state, {1: IN_LINK, 2: LOOP}, 1.0)  # Crept in.
     assert actions.release == (1,)
     assert state.held == set()
+
+
+def test_only_driving_vehicles_want_in() -> None:
+    state = rules.ZoneState()
+    actions = rules.step(MERGE, state, {1: AT_LINE, 2: LOOP}, 0.0, driving={2})
+    assert actions == rules.Actions()  # 1 is boarding at the kerb, not entering.
+    assert state.holder is None and state.held == set()

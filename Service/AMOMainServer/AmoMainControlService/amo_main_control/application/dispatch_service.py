@@ -165,9 +165,16 @@ class DispatchService:
                 after = ctx.routes.between(ends_at, pickup)
                 busy_for = left if after is not None else None
                 eta = left + after if after is not None else None
+        # Inside the depot yard a vehicle can only go on to its bay: leaving
+        # needs the turn at the aisle end (KC-154). It is not sent elsewhere.
+        in_yard = (
+            vehicle.state is VehicleState.TO_DEPOT
+            and ctx.routes.lane_at(vehicle.x_m, vehicle.y_m, vehicle.yaw_rad)
+            in ctx.routes.yard_lanes()
+        )
         return policy.Candidate(
             vehicle_id=vehicle.id,
-            state=vehicle.state,
+            state=VehicleState.PARKING if in_yard else vehicle.state,
             dispatch_enabled=vehicle.dispatch_enabled,
             connected=vehicle.connected,
             paused=vehicle.awaiting_restart or vehicle.stopped,

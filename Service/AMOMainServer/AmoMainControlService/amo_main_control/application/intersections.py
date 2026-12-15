@@ -6,7 +6,9 @@ map has none, and nothing is held. Holding is a STOP command with reason
 INTERSECTION_WAIT, releasing a RESUME; the vehicle reports STOPPED / RESUMED
 as for an operator stop, so `Vehicle.stopped` and the screen stay truthful.
 An operator's own `resume` also releases a held vehicle; the service then
-treats it as released.
+treats it as released. The service never undoes an operator: it sends RESUME
+only while its own STOP is the vehicle's latest stop or resume command, and
+never to a vehicle waiting for restart approval.
 """
 
 from __future__ import annotations
@@ -16,7 +18,13 @@ import logging
 from amo_main_control.application.context import FmsContext
 from amo_main_control.application.records import Vehicle
 from amo_main_control.domain import intersections as rules
-from amo_main_control.domain.enums import CommandType, StopReason
+from amo_main_control.domain.enums import CommandType, StopReason, VehicleState
+
+# Vehicles on a drive: only these are about to enter a zone.
+_DRIVING = frozenset(
+    {VehicleState.TO_PICKUP, VehicleState.TO_DEST, VehicleState.TO_DEPOT}
+)
+_HOLD = str(StopReason.INTERSECTION_WAIT)
 
 _log = logging.getLogger(__name__)
 
@@ -39,27 +47,42 @@ class IntersectionService:
     def _vehicle(self, vehicle_id: int) -> Vehicle:
         return self.ctx.store.vehicles[vehicle_id]
 
+    def _ours(self, vehicle: Vehicle) -> bool:
+        """True if our hold is the vehicle's latest stop/resume in this epoch."""
+        latest = max(
+            (
+                c
+                for c in self.ctx.store.commands.values()
+                if c.vehicle_id == vehicle.id
+                and c.epoch == vehicle.epoch
+                and c.type in (CommandType.STOP, CommandType.RESUME)
+            ),
+            key=lambda c: c.id,
+            default=None,
+        )
+        return (
+            latest is not None
+            and latest.type is CommandType.STOP
+            and latest.params.get('reason_code') == _HOLD
+        )
+
     def check(self) -> list[int]:
         """Call inside a transaction; returns the ids of commands issued."""
         if not self.zones:
             return []
         ctx = self.ctx
         positions = self._positions()
+        driving = {v.id for v in ctx.store.vehicles.values() if v.state in _DRIVING}
         now_s = (ctx.now() - self.t0).total_seconds()
         issued: list[int] = []
         for zone in self.zones:
             state = self.states[zone.key]
-            actions = rules.step(zone, state, positions, now_s)
+            actions = rules.step(zone, state, positions, now_s, driving)
             for vid in actions.hold:
                 vehicle = self._vehicle(vid)
                 if vehicle.stopped or vehicle.awaiting_restart or vid in self.holding:
                     continue  # Already standing (operator, obstacle): nothing to send.
-                command = ctx.issue(
-                    vehicle,
-                    0,
-                    CommandType.STOP,
-                    reason_code=str(StopReason.INTERSECTION_WAIT),
-                )
+                command = ctx.issue(vehicle, 0, CommandType.STOP, reason_code=_HOLD)
                 self.holding.add(vid)
                 issued.append(command.id)
                 ctx.event(
@@ -75,6 +98,8 @@ class IntersectionService:
                 if vid not in self.holding:
                     continue  # Stopped by someone else, or released already.
                 self.holding.discard(vid)
+                if vehicle.awaiting_restart or not self._ours(vehicle):
+                    continue  # The operator stopped it since, or it restarted.
                 command = ctx.issue(vehicle, 0, CommandType.RESUME)
                 issued.append(command.id)
                 ctx.event(

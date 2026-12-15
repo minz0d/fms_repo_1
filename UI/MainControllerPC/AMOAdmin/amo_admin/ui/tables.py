@@ -6,6 +6,7 @@ from datetime import datetime
 
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QHeaderView,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -20,7 +21,10 @@ def _table(headers: tuple[str, ...]) -> QTableWidget:
     table.setHorizontalHeaderLabels(headers)
     table.verticalHeader().setVisible(False)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.horizontalHeader().setStretchLastSection(True)
+    header = table.horizontalHeader()
+    header.setStretchLastSection(True)
+    # Short columns fit their text; the last one takes the rest of the width.
+    header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     return table
 
 
@@ -52,11 +56,13 @@ class HistoryTabs(QTabWidget):
             for r in snapshot.requests
         ])  # fmt: skip
         _fill(self.commands, [
-            (_clock(c.issued_at), c.vehicle or '-', c.type, c.target or '',
+            (_clock(c.issued_at), c.vehicle or '-', labels.command(c.type),
+             labels.command_target(c.target or ''),
              labels.command_status(c.status, c.outcome))
             for c in snapshot.commands
         ])  # fmt: skip
         _fill(self.events, [
-            (_clock(e.time), e.vehicle or '-', e.type, e.detail or '')
+            (_clock(e.time), e.vehicle or '-', labels.event(e.type),
+             labels.event_detail(e.detail or ''))
             for e in snapshot.events
         ])  # fmt: skip

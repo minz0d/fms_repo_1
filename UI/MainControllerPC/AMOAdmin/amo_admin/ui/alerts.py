@@ -73,7 +73,9 @@ class AlertPanel(QWidget):
         for e in snapshot.events:
             if e.type in WARNINGS:
                 when = e.time.astimezone().strftime('%H:%M:%S') if e.time else ''
-                self.events.addItem(f'{when}  {e.vehicle or "-"}  {e.type}')
+                self.events.addItem(
+                    f'{when}  {e.vehicle or "-"}  {labels.event(e.type)}'
+                )
 
     def _card(self, v: Vehicle) -> QFrame:
         card = QFrame()

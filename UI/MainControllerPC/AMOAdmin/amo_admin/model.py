@@ -36,11 +36,16 @@ class Vehicle:
         return self.stop_reason is not None
 
     @property
+    def held(self) -> bool:
+        """Waiting at a junction or merge for Main Control: it goes by itself."""
+        return self.stop_reason == 'INTERSECTION_WAIT'
+
+    @property
     def needs_attention(self) -> bool:
         """Shown in the alert list: the operator should look at it."""
         # A vehicle that never registered (UNKNOWN) may simply be switched off.
         lost = self.connection == 'DISCONNECTED'
-        return self.needs_operator or self.stopped or lost
+        return self.needs_operator or (self.stopped and not self.held) or lost
 
     def age_s(self, now: datetime) -> float | None:
         if self.last_report_at is None:

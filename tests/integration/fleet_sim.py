@@ -226,7 +226,10 @@ class Fleet:
             self.link,
             LaneRoutes(GRAPH, speed_mps=0.1),
             self.clock,
-            FmsSettings(reroute_every_s=1e9 if args.no_reroute else 3.0),
+            FmsSettings(
+                reroute_every_s=1e9 if args.no_reroute else 3.0,
+                depot_place_key=args.home,
+            ),
         )
         self.link.attach(self.fms.reports, self.fms.links)
         for no in NOS:
@@ -429,6 +432,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         '--no-reroute', action='store_true', help='Main Control never sends APPLY_ROUTE'
+    )
+    ap.add_argument(
+        '--home', default='DEPOT', help='where idle vehicles go (AMO_HOME_PLACE)'
     )
     ap.add_argument(
         '--keep-localizer',

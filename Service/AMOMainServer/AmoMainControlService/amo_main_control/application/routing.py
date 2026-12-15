@@ -20,7 +20,12 @@ from amo_main_control.application.context import OPEN_COMMAND, FmsContext
 from amo_main_control.application.ports import RoutePlan
 from amo_main_control.application.records import Command, Vehicle
 from amo_main_control.domain import routing as rules
-from amo_main_control.domain.enums import CommandStatus, CommandType
+from amo_main_control.domain.enums import (
+    CommandStatus,
+    CommandType,
+    StopReason,
+    VehicleState,
+)
 
 # An APPLY_ROUTE the vehicle is on, or about to take (not refused or superseded).
 _ON_ROUTE = (*OPEN_COMMAND, CommandStatus.COMPLETED)
@@ -29,19 +34,35 @@ _log = logging.getLogger(__name__)
 
 
 STANDING_MPS = 0.02  # Slower than this a vehicle blocks its lane; faster is traffic.
+_DRIVING = frozenset(
+    {VehicleState.TO_PICKUP, VehicleState.TO_DEST, VehicleState.TO_DEPOT}
+)
+
+
+def blocks(vehicle: Vehicle) -> bool:
+    """A vehicle that will stand where it is for a while.
+
+    Not one that is moving (traffic clears by itself), and not one on a drive
+    that waits at a red light or for a junction or merge (it goes in seconds):
+    a detour around those is longer than the wait. A vehicle boarding or
+    alighting at a kerb, idle, or stopped by its guard or the operator blocks.
+    """
+    if abs(vehicle.speed_mps) >= STANDING_MPS:
+        return False
+    if vehicle.state not in _DRIVING:
+        return True
+    return vehicle.stopped and vehicle.stop_reason is not StopReason.INTERSECTION_WAIT
 
 
 def lanes_of_vehicles(ctx: FmsContext, standing: bool = True) -> dict[int, str | None]:
     """The lane each connected vehicle stands on, from its last status pose.
 
-    With `standing`, only vehicles that are not moving: traffic ahead clears by
-    itself and the vehicle's own following distance handles it, while a vehicle
-    waiting at a kerb, held at a merge or stopped by its guard does block.
+    With `standing`, only vehicles that block (see `blocks`).
     """
     return {
         v.id: ctx.routes.lane_at(v.x_m, v.y_m, v.yaw_rad)
         for v in ctx.store.vehicles.values()
-        if v.connected and (not standing or abs(v.speed_mps) < STANDING_MPS)
+        if v.connected and (not standing or blocks(v))
     }
 
 
