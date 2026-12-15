@@ -28,12 +28,20 @@ _ON_ROUTE = (*OPEN_COMMAND, CommandStatus.COMPLETED)
 _log = logging.getLogger(__name__)
 
 
-def lanes_of_vehicles(ctx: FmsContext) -> dict[int, str | None]:
-    """The lane each connected vehicle stands on, from its last status pose."""
+STANDING_MPS = 0.02  # Slower than this a vehicle blocks its lane; faster is traffic.
+
+
+def lanes_of_vehicles(ctx: FmsContext, standing: bool = True) -> dict[int, str | None]:
+    """The lane each connected vehicle stands on, from its last status pose.
+
+    With `standing`, only vehicles that are not moving: traffic ahead clears by
+    itself and the vehicle's own following distance handles it, while a vehicle
+    waiting at a kerb, held at a merge or stopped by its guard does block.
+    """
     return {
         v.id: ctx.routes.lane_at(v.x_m, v.y_m, v.yaw_rad)
         for v in ctx.store.vehicles.values()
-        if v.connected
+        if v.connected and (not standing or abs(v.speed_mps) < STANDING_MPS)
     }
 
 
@@ -69,6 +77,13 @@ def plan_for(ctx: FmsContext, vehicle: Vehicle, place_key: str) -> RoutePlan | N
             'avoids_others': detour,
             'eta_s': round(plan.seconds, 1),
         },
+    )
+    _log.info(
+        'Route for %s to %s: %s%s',
+        vehicle.vehicle_no,
+        place_key,
+        ' '.join(plan.lanes),
+        f' (avoiding {sorted(closed)})' if detour else '',
     )
     return plan
 

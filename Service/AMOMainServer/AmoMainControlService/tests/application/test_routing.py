@@ -10,7 +10,12 @@ from amo_main_control.adapters.mock.mock_vehicle import MockVehicleLink
 from amo_main_control.adapters.mock.simulator import GRAPH, SIM_PLACES
 from amo_main_control.adapters.mock.trips import LaneRoutes
 from amo_main_control.application.fms import Fms
-from amo_main_control.domain.enums import CommandStatus, CommandType, VehicleState
+from amo_main_control.domain.enums import (
+    CommandStatus,
+    CommandType,
+    StopReason,
+    VehicleState,
+)
 
 INNER = ['bottom_b', 'bottom_c', 'bottom_e', 'bottom_f', 'bl_in', 'left_in_a',
          'left_in_b', 'left_in_c', 'left_in_d']  # fmt: skip  # S9 -> S2, shortest.
@@ -192,3 +197,55 @@ def test_refused_apply_route_does_not_hold_the_vehicle() -> None:
     vehicle = fms.store.vehicles[a.vehicle_id]
     assert vehicle.awaiting_restart is False
     assert fms.store.open_dispatch_of_vehicle(a.vehicle_id) is not None
+
+
+def test_moving_traffic_ahead_does_not_trigger_a_detour() -> None:
+    fms, link, clock, a, b = world()
+    on_lane(b, 'top_in_a', 0.2)
+    link.publish_status()
+    ride(fms, 'S2', 'S5')
+    link.pump()
+    on_lane(a, 'bottom_c', 0.05)
+    on_lane(b, 'left_in_b', 0.1)
+    b.speed_mps = 0.08  # Driving on: it will be gone.
+    link.publish_status()
+    assert drives(fms, a.vehicle_id, CommandType.APPLY_ROUTE) == []
+    b.speed_mps = 0.0  # Now it stands there (kerb, hold, guard).
+    clock.advance(fms.ctx.settings.reroute_every_s)
+    link.publish_status()
+    assert len(drives(fms, a.vehicle_id, CommandType.APPLY_ROUTE)) == 1
+
+
+def test_merging_vehicle_is_held_while_loop_traffic_passes_then_released() -> None:
+    """IF-06 behaviour with STOP / RESUME: one vehicle in the merge at a time."""
+    fms, link, clock, a, b = world()
+    with fms.store.transaction() as store:
+        store.vehicles[b.vehicle_id].dispatch_enabled = True
+    # B drives along the top loop; A arrives at the merge from the north road.
+    on_lane(b, 'top_in_b', 0.2)
+    b.speed_mps = 0.08
+    link.publish_status()
+    on_lane(a, 'n_nb_b', 0.30)  # 8 cm before the yield line.
+    link.publish_status()
+    link.pump()
+    holds = [c for c in fms.store.commands.values() if c.type is CommandType.STOP]
+    assert len(holds) == 1 and holds[0].vehicle_id == a.vehicle_id
+    assert holds[0].params['reason_code'] == 'INTERSECTION_WAIT'
+    va = fms.store.vehicles[a.vehicle_id]
+    assert va.stopped and va.stop_reason is StopReason.INTERSECTION_WAIT
+    assert va.awaiting_restart is False  # Not an operator matter.
+    assert [e.type for e in fms.store.events if e.type.startswith('INTERSECTION')] == [
+        'INTERSECTION_HOLD'
+    ]
+    link.publish_status()  # Still held, nothing new.
+    link.pump()
+    assert (
+        len([c for c in fms.store.commands.values() if c.type is CommandType.STOP]) == 1
+    )
+    on_lane(b, 'top_in_c', 0.4)  # Past the merge, at S11.
+    link.publish_status()
+    link.pump()
+    resumes = [c for c in fms.store.commands.values() if c.type is CommandType.RESUME]
+    assert len(resumes) == 1 and resumes[0].vehicle_id == a.vehicle_id
+    assert not fms.store.vehicles[a.vehicle_id].stopped
+    assert fms.intersections.states['merge-YL-N'].holder == a.vehicle_id

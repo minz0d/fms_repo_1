@@ -5,6 +5,8 @@ are not connected. Signs in with a staff account (ADMIN or OPERATOR):
 
     export AMO_FMS_EMAIL=admin@amo.local        # password is asked, or AMO_FMS_PASSWORD
     amo-fms status
+    amo-fms commands [-n 15]                    # newest commands: type, status, outcome
+    amo-fms events [-n 15]                      # newest events (vehicle reports, dispatch)
     amo-fms ride S1 S2                          # enter a ride S1 -> S2
     amo-fms board 7                             # "출발": passenger of ride 7 is on board
     amo-fms alight 7                            # passenger got off
@@ -103,6 +105,28 @@ def _status(snapshot: dict[str, Any]) -> str:
     return '\n'.join(lines)
 
 
+def _commands(snapshot: dict[str, Any], limit: int) -> str:
+    """The newest commands first: what Main Control sent and what came back."""
+    lines = ['commands (newest first):']
+    for c in snapshot.get('commands', [])[:limit]:
+        lines.append(
+            f'  {c["id"]:>4} {str(c.get("vehicle") or "-"):<9} {c["type"]:<12} '
+            f'{str(c.get("target") or ""):<16} {c["status"]:<9} '
+            f'{c.get("outcome") or ""}  {c["issuedAt"]}'
+        )
+    return '\n'.join(lines)
+
+
+def _events(snapshot: dict[str, Any], limit: int) -> str:
+    lines = ['events (newest first):']
+    for e in snapshot.get('events', [])[:limit]:
+        lines.append(
+            f'  {e["time"]}  {str(e.get("vehicle") or "-"):<9} {e["type"]:<20} '
+            f'{e.get("detail") or ""}'
+        )
+    return '\n'.join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='amo-fms', description=__doc__.split('\n')[0])
     parser.add_argument('--host', default=os.environ.get('AMO_FMS_HOST', '127.0.0.1'))
@@ -113,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('status')
+    for name in ('commands', 'events'):
+        sub.add_parser(name).add_argument('-n', type=int, default=15, dest='limit')
     ride = sub.add_parser('ride')
     ride.add_argument('pickup')
     ride.add_argument('destination')
@@ -128,6 +154,11 @@ def main(argv: list[str] | None = None) -> int:
         command = args.command
         if command == 'status':
             print(_status(call(host, port, 'GET', '/api/operations', token)))
+            return 0
+        if command in ('commands', 'events'):
+            snapshot = call(host, port, 'GET', '/api/operations', token)
+            show = _commands if command == 'commands' else _events
+            print(show(snapshot, args.limit))
             return 0
         if command == 'ride':
             body = {

@@ -11,6 +11,7 @@ from __future__ import annotations
 from amo_main_control.application import motion
 from amo_main_control.application.context import FmsContext
 from amo_main_control.application.dispatch_service import DispatchService
+from amo_main_control.application.intersections import IntersectionService
 from amo_main_control.application.messages import (
     CommandResultReport,
     VehicleEventReport,
@@ -50,8 +51,10 @@ class VehicleReportService:
         ctx: FmsContext,
         dispatch: DispatchService,
         routing: RouteService | None = None,
+        intersections: IntersectionService | None = None,
     ) -> None:
         self.routing = routing
+        self.intersections = intersections
         self.ctx = ctx
         self.dispatch = dispatch
 
@@ -65,6 +68,11 @@ class VehicleReportService:
             last_seq=dict(vehicle.last_seq),
             state=vehicle.state,
             open_dispatch_id=dispatch.id if dispatch else 0,
+            command_dispatch={
+                c.id: c.dispatch_id
+                for c in store.commands.values()
+                if c.vehicle_id == vehicle.id and c.epoch == vehicle.epoch
+            },
             open_command_ids=store.open_command_ids(vehicle.id, vehicle.epoch),
         )
 
@@ -201,6 +209,8 @@ class VehicleReportService:
                 # way round: check them all (cheap, and throttled per vehicle).
                 for other in store.vehicles.values():
                     self.routing.check(other)
+            if self.intersections is not None:
+                self.intersections.check()
         ctx.flush()
         if restored or settled:
             self.dispatch.try_dispatch()

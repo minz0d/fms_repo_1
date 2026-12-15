@@ -55,3 +55,11 @@ class RouteEstimator(Protocol):
     ) -> RoutePlan | None: ...
 
     def lane_at(self, x_m: float, y_m: float, yaw_rad: float | None) -> str | None: ...
+
+    def locate(
+        self, x_m: float, y_m: float, yaw_rad: float | None
+    ) -> tuple[str, float, float] | None:
+        """(lane id, distance along it, lane length) a vehicle stands on, or None."""
+        ...
+
+    def conflict_zones(self) -> tuple: ...  # amode_map.graph.ConflictZone, or ()

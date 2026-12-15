@@ -177,7 +177,28 @@ cd ../../.. && uv run python tests/repository/check_tree.py
   ride with its remaining time added (dwell 15 s per stop); if it beats every free
   vehicle by 10 s the request waits for it (`DISPATCH_RESERVED`), recomputed on each
   dispatch pass, no new DB columns.
-- Result (simulated): Main Control 145 tests pass; vehicle agent 16; maps 13.
+- Intersections and merges (IF-06 as behaviour, same branch): conflict zones
+  from the map (junction, three yield-line merges); a vehicle at an entry lane's
+  end is held with STOP (INTERSECTION_WAIT) while another is in the zone and
+  released with RESUME, one at a time; loop traffic has priority. The grant
+  messages of IF-06 can replace STOP/RESUME later without changing the rule.
+- Fleet simulation (tests/integration/fleet_sim.py): 4 real brains + 4 real agents
+  + this Main Control in the brain simulator World, 60 simulated minutes, a ride
+  every 30 s: 98 of 120 rides completed, no collision, 1 red-light run, every
+  vehicle's belief within 9 cm all hour, 405 missions (109 mid-drive re-targets),
+  47 holds all released. Found and fixed on the way (vehicle side, for the
+  driving team to review): mid-drive re-anchoring, ZUPT not running between
+  rides and judging standstill by commanded speed, along-lane fit dragging the
+  belief back in bends; (Main Control side) the planner using the depot yard as
+  a detour, re-routes around moving traffic, DEPARTED reports refused after a
+  quick re-dispatch. Open: one same-lane nose-to-nose stop at minute 59, and
+  the merge wait as a vehicle-side rule (seeing the loop traffic itself).
+- Result (simulated): Main Control 156 tests pass; vehicle agent 16; maps 15.
+  Every stop-to-stop ride on G-3 (312 runs) and every single-lane-closure detour
+  (134 runs) driven through the brain simulator with the delivered waypoints:
+  all arrive, no red-light run, stop-line stops within -1..+49 mm. Found and
+  fixed on the way: the planner used the depot yard as a detour; it is now a
+  yard like the cargo lanes (start or goal only).
   Physical check pending: a two-vehicle detour on the G-3 board, and whether the
   brain follows the waypoint missions on the robot. Known limit: the brain's own
   `close` cannot skip a Main Control waypoint; Main Control must re-route.

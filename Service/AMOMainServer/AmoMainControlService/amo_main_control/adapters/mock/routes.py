@@ -43,3 +43,11 @@ class StraightLineRoutes:
 
     def lane_at(self, x_m: float, y_m: float, yaw_rad: float | None) -> str | None:
         return None
+
+    def locate(
+        self, x_m: float, y_m: float, yaw_rad: float | None
+    ) -> tuple[str, float, float] | None:
+        return None
+
+    def conflict_zones(self) -> tuple:
+        return ()

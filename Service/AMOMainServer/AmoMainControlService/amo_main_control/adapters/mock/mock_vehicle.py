@@ -106,7 +106,12 @@ class MockVehicleLink:
             self._result(car, command, CommandResult.COMPLETED)
         elif command.type is CommandType.STOP:
             car.halted = True
-            self._event(car, command, VehicleEventType.STOPPED, StopReason.OPERATOR)
+            reason = (
+                StopReason(command.reason_code)
+                if command.reason_code
+                else StopReason.OPERATOR
+            )
+            self._event(car, command, VehicleEventType.STOPPED, reason)
             self._result(car, command, CommandResult.COMPLETED)
         elif command.type is CommandType.RESUME:
             car.halted = False
@@ -155,7 +160,7 @@ class MockVehicleLink:
                     x_m=car.x_m,
                     y_m=car.y_m,
                     yaw_rad=car.yaw_rad,
-                    speed_mps=0.0 if car.drive is None else car.speed_mps,
+                    speed_mps=car.speed_mps,  # The simulator zeroes it when idle.
                     battery_v=car.battery_v,
                 )
             )

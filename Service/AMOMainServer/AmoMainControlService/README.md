@@ -96,6 +96,8 @@ python -m amo_main_control.adapters.ros.fake_pinky --domain 31 --vehicle-no PINK
 export AMO_FMS_EMAIL=admin@amo.local         # 비밀번호는 물어보거나 AMO_FMS_PASSWORD
 uv run amo-fms ride S8 S2                    # 호출 접수 (응답의 requestId)
 uv run amo-fms status                        # 차량과 호출 상태
+uv run amo-fms commands                      # 최근 명령 15개: 종류·대상·상태·결과 (MOVE_TO가 나갔는지, 차량이 답했는지)
+uv run amo-fms events                        # 최근 사건 15개: 차량 보고·배차·경로 변경
 uv run amo-fms board 5                       # "출발": 탑승 확인
 uv run amo-fms alight 5                      # 하차 확인
 uv run amo-fms cancel 5 | stop 1 | resume 1 | approve 1 | recall 1
@@ -181,7 +183,12 @@ TCP 프레임, 경로, 오류 코드는 [TCP 계약](../../../interfaces/tcp/REA
   한 차례 배차에서 예약된 차량은 뒤 순서 호출의 후보에서 빠진다.
 - 설정: `FmsSettings.lookahead_s`, `dwell_s`, `reserve_margin_s`, `reroute_every_s`.
 
-확인 결과 (2026-12-15, 시뮬레이션만): Main Control 테스트 145개 통과(경로 7개, 메모리 버스 wire 1개, lookahead 5개 포함).
+- **교차로·합류 조정 (IF-06의 동작, 2026-12-15)**: 지도의 정지선에서 **충돌 구역**을 만든다(`amode_map.graph.RoadGraph.conflict_zones`): T자 교차로(x_* 6개, 진입 차로 w_eb · n_sb · e_wb)와 양보선 합류 3곳(합류 링크 + 합류되는 차로의 앞 0.15 m + 그 차로의 상류 차로). 
+  진입 차로 끝 0.2 m 안에 온 차량은 구역이 비어 있을 때만 들어간다. 다른 차량이 구역 안에 있으면 관제가 `STOP`(사유 `INTERSECTION_WAIT`)으로 세우고, 비면 `RESUME`으로 보낸다 — 한 번에 한 대(`holder`), 45초 넘게 구역을 못 빠져나가면 권한 회수. 순환로를 달리는 차량(합류되는 쪽)은 우선권이 있어 세우지 않는다. 
+  IF-06 메시지(`INTERSECTION_GRANT` 등)는 아직 안 쓰고 기존 STOP/RESUME로 같은 효과를 낸다. 사건 `INTERSECTION_HOLD` / `INTERSECTION_GRANT`. `application/intersections.py`, `domain/intersections.py`.
+- 재계획 기준(수정): 경로 앞 차로에 **서 있는**(0.02 m/s 미만) 다른 차량이 있을 때만 우회한다. 달리는 차량은 곧 비키므로 차량 자체의 차간 거리로 처리한다.
+
+확인 결과 (2026-12-15, 시뮬레이션만): Main Control 테스트 155개 통과(경로 9개, 교차로 규칙 6개, 메모리 버스 wire 3개, lookahead 5개 포함).
 G-3 지도에서 S9→S2 경로(차로 9개)는 점 4개로 전달되고, 다른 차량이 `left_in_b`에 서 있으면 바깥 차로(`left_out_*`)로 우회한 경로가 나가며,
 주행 중 `left_in_b`가 막히면 `APPLY_ROUTE` revision 2가 나가고 가짜 Pinky가 받아 `COMPLETED`로 답했다. 실차 확인은 아직이다.
 
@@ -194,3 +201,26 @@ G-3 지도에서 S9→S2 경로(차로 9개)는 점 4개로 전달되고, 다른
 - 모든 명령은 계정 id와 함께 사건으로 남는다.
 
 차량 모션은 기본으로 꺼져 있다. ROS 2 연결은 가짜 Pinky로만 검증했다.
+
+## 4대 통합 시뮬레이션 (simulated, 2026-12-15)
+
+`tests/integration/fleet_sim.py`(저장소 루트)는 진짜 코드끼리 잇는다: 이 Main Control(`Fms` + `RosVehicleLink`, 메모리 버스 4개) ↔ 진짜 차량 에이전트 4개 ↔ 진짜 주행 브레인 4개가 주행팀 시뮬레이터 `World`(지연·소음·LiDAR·신호·충돌 판정) 안에서 G-3 지도를 달린다. 30초마다 호출, 5초 승하차.
+
+```bash
+PYTHONPATH=Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive \
+Service/AMOMainServer/AmoMainControlService/.venv/bin/python \
+tests/integration/fleet_sim.py --minutes 60 --ride-every 30 --keep-localizer --out /tmp/fleet
+```
+
+이 시뮬레이션이 찾아낸 것과 고친 것(모두 이 브랜치):
+
+| 증상 | 원인 | 수정 |
+|---|---|---|
+| 1시간 운행에서 35분쯤부터 전 차량 정지, 횡오차 2~3 m | 주행 중 새 미션(`APPLY_ROUTE`, 재전송)마다 브레인이 **새로 만들어져 지도 위치를 차로 중심에 다시 고정** — 커브에서 하면 방향 5° 틀어지고 회복 못 함 | 브레인 `retarget()`: 달리는 중엔 위치 추정을 유지하고 미션만 바꿈. 서 있을 때는 예전처럼 다시 고정(방향 오차도 리셋) |
+| 호출 사이 서 있다가 출발하면 방향 10° 오차 | 미션이 끝난 뒤에는 정지 중 자이로 드리프트 보정(ZUPT)이 안 돌았음 | 미션 종료 후에도 ZUPT 수행 |
+| 커브에서 정지 명령마다 방향 오차 누적 | ZUPT가 "명령 속도 0"을 정지로 봄 — 제동 중 회전을 드리프트로 취급 | 바퀴가 실제로 안 움직였을 때만 ZUPT |
+| 재계획 직후 커브에서 위치 추정이 멈춤 | 로봇에서 시작하는 경로는 뒤가 없어, 차로 모양 맞춤(along-fit)이 매 프레임 추정을 뒤로 끌어당김 | `retarget` 경로를 로봇 0.3 m 뒤에서 시작 · along 보정량을 주행 거리의 15 %로 제한 |
+| 합류 지점에서 두 대가 마주 서서 영구 정지 | 양보선은 1.5초 서고 그냥 출발, 상대 차량을 안 봄 | 관제 충돌 구역 조정(위) |
+| 12분에 재계획 40~54회 | 달리는 차량도 "막힘"으로 봄 | 서 있는 차량만 막힘으로 |
+
+60분 결과(수정 후, 30초마다 호출 = 용량 이상의 부하): 호출 120건 중 **98건 완료**(수정 전 58건), 충돌 0, 신호 위반 1, 4대 모두 위치 추정 오차 ≤ 9 cm 유지, 미션 405회(주행 중 경로 변경 109회), 합류·교차로 대기 47회 모두 해제, 정지선 정지 위치 대부분 −10~+62 mm(허용 −5~+60, 1회 733 mm는 정체 중 'line' 상태로 기록된 것). 남은 것: 59분에 같은 차로에서 두 대가 마주 선 사례 1건(미조사), 재배차 직후 `DEPARTED` 보고 94건이 `OTHER_DISPATCH`로 거부되던 것은 명령 기준으로 판정하도록 고쳐 8분 재시험에서 거부 0. 실차 확인은 아직이다.

@@ -159,7 +159,7 @@ class FakePinky:
         elif kind == 'STOP':
             self._result(msg, 'ACCEPTED')
             self.halted = True
-            self._event(msg, 'STOPPED', stop_reason='OPERATOR')
+            self._event(msg, 'STOPPED', stop_reason=msg.reason_code or 'OPERATOR')
             self._result(msg, 'COMPLETED')
         elif kind == 'RESUME':
             self._result(msg, 'ACCEPTED')

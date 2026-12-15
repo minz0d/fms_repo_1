@@ -370,3 +370,51 @@ def test_route_rides_the_wire_and_an_apply_route_is_taken() -> None:
     assert len(applied) == 1
     assert applied[0].status is CommandStatus.COMPLETED
     assert fms.store.vehicles[a.vehicle_id].awaiting_restart is False
+
+
+def test_approval_after_a_restart_sends_the_drive_again_in_the_new_epoch(world) -> None:
+    """KC-155 check: the FMS side does re-issue; if the robot stays put, look at
+    the agent (amo-fms commands shows the new MOVE_TO and its result)."""
+    fms, car = world.fms, world.cars[0]
+    request = fms.rides.request_ride(1, 'k1', 'S1', 'S2')
+    world.pump()
+    car.restart(state='TO_PICKUP')  # The agent was started with its old state.
+    world.pump()
+    assert car.drive is None
+    fms.links.approve_restart(car.vehicle_id)
+    world.pump()
+    vehicle = world.vehicle(car)
+    drives = [
+        c
+        for c in fms.store.commands.values()
+        if c.type is CommandType.MOVE_TO and c.vehicle_id == car.vehicle_id
+    ]
+    assert [c.status for c in drives] == [CommandStatus.EXPIRED, CommandStatus.ACCEPTED]
+    assert drives[-1].epoch == vehicle.epoch
+    assert car.drive is not None and car.drive.command_id == drives[-1].id
+    assert fms.store.open_dispatch_of_request(request.id).vehicle_id == car.vehicle_id
+
+
+def test_restart_as_charging_releases_the_ride_and_redispatches_when_idle() -> None:
+    clock = Clock()
+    bus = MemoryBus(31)
+    link = RosVehicleLink([bus], now=clock)
+    fms = Fms(link, StraightLineRoutes(PLACES, speed_mps=0.1), clock)
+    link.attach(fms.reports, fms.links)
+    fms.add_vehicle('PINKY-02')
+    link.start()
+    car = FakePinky(bus, 'PINKY-02', PLACES, 'S4', state='IDLE', now=clock)
+    car.connect()
+    bus.pump()
+    request = fms.rides.request_ride(1, 'k1', 'S1', 'S2')
+    bus.pump()
+    car.restart(state='CHARGING')  # Agent restarted with the default state.
+    bus.pump()
+    fms.links.approve_restart(car.vehicle_id)
+    bus.pump()
+    assert request.status is RequestStatus.WAITING_DISPATCH  # Cannot drive yet.
+    car.battery_pct, car.charge_to_idle_pct = 80.0, 70.0
+    car.step(1.0)  # CHARGING -> IDLE
+    bus.pump()
+    assert request.status is RequestStatus.ASSIGNED
+    assert car.drive is not None and car.drive.type == 'MOVE_TO'

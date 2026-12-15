@@ -16,7 +16,8 @@ from amode_map.route import NoRoute, Route, crossings, plan, plan_via, waypoints
 
 from amo_main_control.application.ports import RoutePlan
 
-ON_LANE_M = 0.05  # Closer than this to a lane counts as being on it.
+ON_LANE_M = 0.05  # Closer than this to a lane counts as being on it (planning).
+STANDS_ON_M = 0.12  # For occupancy: a vehicle off centre still holds its lane.
 
 Point = tuple[float, float]
 
@@ -181,8 +182,19 @@ class LaneRoutes:
 
     def lane_at(self, x_m: float, y_m: float, yaw_rad: float | None) -> str | None:
         """The lane a vehicle stands on, or None off the graph (a depot bay)."""
+        found = self.locate(x_m, y_m, yaw_rad)
+        return found[0] if found else None
+
+    def locate(
+        self, x_m: float, y_m: float, yaw_rad: float | None
+    ) -> tuple[str, float, float] | None:
         try:
-            lane, _, d = self.graph.locate((x_m, y_m), heading=yaw_rad)
+            lane, s, d = self.graph.locate((x_m, y_m), heading=yaw_rad)
         except ValueError:
             return None
-        return lane if d <= ON_LANE_M else None
+        if d > STANDS_ON_M:
+            return None
+        return lane, s, self.graph.lanes[lane].length
+
+    def conflict_zones(self) -> tuple:
+        return self.graph.conflict_zones()
