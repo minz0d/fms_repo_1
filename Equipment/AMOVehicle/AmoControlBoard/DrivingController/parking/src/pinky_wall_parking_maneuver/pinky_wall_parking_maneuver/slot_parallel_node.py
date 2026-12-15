@@ -91,6 +91,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                 ('laser_yaw_offset_deg', 0.0),
                 ('near_correction', False),
                 ('align_yaw_len', 0.02),
+                ('fail_first_plan', False),  # 시험용: 첫 계획을 실패로 (parallel_state)
             )
         }
         self.slot = Slot(

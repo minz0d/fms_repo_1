@@ -111,9 +111,12 @@ class PerpSearchNode(PerpNear, PerpTrack, SearchInputs, Node):
             )
             return response
         size = (self.p['slot_depth'], self.p['slot_width'])
-        self.start, self.frame = self.frame or self.odom, None  # 기준 자세는 한 번만
+        again = self.sender.last is not None  # 계획 실패 뒤 같은 줄 다시 (slot_skip)
+        base = self.start if again else self.odom  # 다시 = 같은 탐색 기준 (줄 방향)
+        self.start, self.frame = self.frame or base, None  # 기준 자세는 한 번만
         self.sent = None
         self.core = PerpSearchCore(self.p, self.fp, self.op, size)
+        self.take_skip()  # 계획 실패한 칸 건너뛰기 (search_inputs)
         self.get_logger().info(
             f'lines seen up to {self.core.map.lp.far:.3f} m ahead, robot in the search '
             f'frame {[round(v, 3) for v in relative(self.start, self.odom)]}'

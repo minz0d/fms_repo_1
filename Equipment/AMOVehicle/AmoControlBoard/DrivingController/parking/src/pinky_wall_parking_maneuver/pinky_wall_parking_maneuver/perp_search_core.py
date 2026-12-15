@@ -43,6 +43,7 @@ from pinky_wall_parking_maneuver.perp_find import (
     find_perp,  # 직각 칸 후보
 )
 from pinky_wall_parking_maneuver.ray_seen import RaySeen  # 빛이 지나간 곳
+from pinky_wall_parking_maneuver.slot_skip import covers  # 건너뛸 칸
 
 X = ('x0', 'x1')  # 칸의 두 나눔 선 (진행 방향 뒤, 앞)
 
@@ -64,6 +65,7 @@ class PerpSearchCore:
         self.row_end, self.pending = None, False  # 알려 온 줄 끝, 확정용 후보 쌓는 중
         self.log, self.lines, self.cands, self.entrance = [], [], [], None
         self.best = [(float('inf'), None)] * len(X)  # 다시 잰 두 선 (본 거리, x)
+        self.skip = []  # 계획 실패로 건너뛸 칸 중심 (탐색 기준, slot_skip)
 
     def scan(self, pts, robot, sensor_xy):
         """Add scan points (lidar at sensor_xy); no guard here (lot_drive watches the
@@ -96,8 +98,13 @@ class PerpSearchCore:
             self.lines, self.cands, self.p['slot_side'], self.fp, self.map.clear_ahead
         )
         best = next(
-            (c for c in self.cands if c.free and c.x1 > robot[0]), None
-        )  # 진행 방향 첫 빈 칸 (다 지나친 칸 제외)
+            (
+                c
+                for c in self.cands
+                if c.free and c.x1 > robot[0] and not covers(c, self.skip, *self.size)
+            ),
+            None,
+        )  # 진행 방향 첫 빈 칸 (다 지나친 칸, 건너뛸 칸 제외)
         self.last = {
             'cands': len(self.cands),
             'free': sum(c.free for c in self.cands),

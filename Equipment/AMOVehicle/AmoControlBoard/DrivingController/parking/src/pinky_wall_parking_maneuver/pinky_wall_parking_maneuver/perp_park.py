@@ -36,6 +36,7 @@ from pinky_wall_parking_maneuver.slot_lines import (
     line_intrusion,  # 칸 선 침범 깊이
 )
 from pinky_wall_parking_maneuver.slot_parallel import Slot  # 칸 좌표
+from pinky_wall_parking_maneuver.slot_skip import plan_why  # 실패 이유
 
 MOUTH = (-1,)  # 입구 쪽 끝 (이웃 칸 없음)
 
@@ -117,5 +118,5 @@ def plan_perp(start, slot, cells, car, op, sp, hp=None, why=None):
     goal = perp_goal(slot, op, sp.entry_gear)
     planner = HybridAStar(obs, perp_area(start, slot, sp), car, op, hp)
     gears = planner.plan(start, goal, sp.entry_gear)
-    why['reason'] = 'ok' if gears else 'not found'
+    why['reason'] = 'ok' if gears else plan_why(planner, start)  # slot_skip
     return gears

@@ -111,11 +111,14 @@ class GoalSender:
     """
 
     def __init__(self, node, to='slot_parallel'):
+        self.last = None  # 마지막으로 넘긴 칸 (odom)
         self.pubs = [
             node.create_publisher(kind, f'{to}/{name}', 10) for kind, name in TOPICS
         ]
 
     def send(self, pose, size, now, occ=(), ends=(), unseen=()):
+        # 넘긴 칸 (odom): 다시 시작하면 건너뜀 (search_inputs.take_skip)
+        self.last = pose
         msgs = pack(pose, size, now, occ, ends, unseen)
         for pub, msg in zip(self.pubs, msgs, strict=False):
             pub.publish(msg)

@@ -57,7 +57,7 @@ class SearchCore(SearchConfirm, SearchLearn):
     def __init__(self, p, fp, op):
         self.p, self.fp, self.op = p, fp, op
         self.track = LidarView()
-        self.hits = []
+        self.hits, self.skip = [], []  # 확정 후보, 건너뛸 칸 (계획 실패, slot_skip)
         self.scans = 0
         self.end = None
         self.last = {}

@@ -30,6 +30,7 @@ def fake(side=1, k=6):
             'slot_side': side,
         },
         hits=[],
+        skip=[],
         dbg_t=-1e9,
         log=[],
         last={},

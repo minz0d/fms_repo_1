@@ -26,6 +26,10 @@ from pinky_wall_parking_maneuver.pose_math import (
     relative,  # 상대 자세
 )
 from pinky_wall_parking_maneuver.search_params import DEFAULTS  # 탐색 속도
+from pinky_wall_parking_maneuver.slot_skip import (
+    NO_PATH,  # 주차 노드 계획 실패
+    LotSkip,  # 다른 칸 찾기
+)
 
 PARK_TYPES = ('parallel', 'front', 'rear')  # 평행 / 직각 전방·후방 (3 단계)
 DRIVES = ('ENTER', 'UTURN', 'TO_EXIT', 'PERP_SEARCH')  # 이 노드가 지도 길을 달리는 상태
@@ -36,7 +40,7 @@ def rnd(v, k=4):
     return round(float(v), k)
 
 
-class LotBase(LotSeen):
+class LotBase(LotSeen, LotSkip):
     """Parking-lot drive sequence base. lot = lot_map.Lot, park_type, lead_max (m), cp =
     CarParams, row = row name (PAR, or N / M / P for front / rear), search = 3b (find
     the perpendicular slot with perp_search; start = where the route reaches the row
@@ -125,13 +129,15 @@ class LotBase(LotSeen):
         self.blocked = text
 
     def on_park(self, text):
-        """slot_parallel/state or perp_park/state text: DONE -> PARKED, FAIL / STOP ...
-        -> FAIL.
+        """slot_parallel/state or perp_park/state text: DONE -> PARKED, no path -> the
+        next slot of the row (slot_skip), other FAIL / STOP ... -> FAIL.
         """
         if self.state not in ('PAR_PARK', 'PERP_PARK'):
             return
         if text == 'DONE':
             self.go('PARKED', 'parked')
+        elif text.startswith(NO_PATH):  # 칸 앞에서 계획 실패: 같은 줄 다른 칸
+            self.next_slot(text)
         elif text.startswith(('FAIL', 'STOP')):
             self.go('FAIL', 'fail', reason=f'{self.state}: {text}')
 

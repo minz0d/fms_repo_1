@@ -18,6 +18,7 @@ from pinky_wall_parking_maneuver.confirm_run import confirm  # 확정 계산 (�
 from pinky_wall_parking_maneuver.fusion_params import pick_along  # n 번째 빈 칸
 from pinky_wall_parking_maneuver.row_end import end_states  # 칸 끝 이웃 상태
 from pinky_wall_parking_maneuver.search_params import skip_text
+from pinky_wall_parking_maneuver.slot_skip import covers  # 건너뛸 칸
 
 
 class SearchConfirm:
@@ -31,8 +32,11 @@ class SearchConfirm:
             c.side != self.p['slot_side'] for c in cands
         )  # 반대편 (차로 쪽) 후보 수
         self.cands = cands = [
-            c for c in cands if c.side == self.p['slot_side']
-        ]  # 반대편 칸은 확정에 안 씀
+            c
+            for c in cands
+            if c.side == self.p['slot_side']
+            and not covers(c, self.skip, c.length, c.width)
+        ]  # 반대편 칸·건너뛸 칸 (계획 실패, slot_skip) 은 확정에 안 씀
         best = cands[0] if cands else None
         if self.p['pick'] > 0:  # 진행 방향으로 n 번째 빈 칸
             best = pick_along(cands, self.p['pick'], self.p['need'])
