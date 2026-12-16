@@ -2,7 +2,7 @@
 # One-shot relocalization on the final survey, from any PC terminal.
 set -eo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source "$HOME/amode_pc/pc_env.sh"
+source "${AMODE_PC_ENV:-$kit/deps/pc_env.sh}"
 export FASTDDS_BUILTIN_TRANSPORTS=UDPv4 AMODE_WHEEL_TOPIC=/odom
 export PYTHONPATH="$AMODE_PH/baseline_e086_20261208/auto_localization${PYTHONPATH:+:$PYTHONPATH}"
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then

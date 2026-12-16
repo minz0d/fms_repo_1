@@ -2,7 +2,7 @@
 # PC 1. Start localization on the measured map, then the optional lane overlay.
 set -eo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source "$HOME/amode_pc/pc_env.sh"
+source "${AMODE_PC_ENV:-$kit/deps/pc_env.sh}"
 export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 map="$kit/overlay/slam_reference/map_clean.yaml"
 lanes="$kit/overlay/print_board.yaml"

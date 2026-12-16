@@ -2,9 +2,9 @@
 # PC 2, Pinky guard disarmed. Stop the previous PC 2 process before launching.
 set -euo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-team=$HOME/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive
-baseline=$HOME/amode_pc/turns_patch
-calib=$HOME/calib/pinky_de7b.yaml
+team=${AMODE_TEAM:-$(cd "$kit/../basic_drive" && pwd)}
+baseline=${AMODE_TURNS:-$kit/deps/turns_patch}
+calib=${AMODE_CALIB:-$kit/deps/calib/pinky_de7b.yaml}
 maps="$kit/maps"
 profile=/opt/amode_drive/config/fastdds_laptop.xml
 bash "$kit/check.sh"
@@ -21,7 +21,7 @@ fi
 export ROS_DOMAIN_ID=30
 (
     set +u
-    source "$HOME/amode_pc/pc_env.sh" || exit 1
+    source "${AMODE_PC_ENV:-$kit/deps/pc_env.sh}" || exit 1
     [[ "$ROS_DOMAIN_ID" == 30 ]] || { echo 'PC의 ROS_DOMAIN_ID=30 설정을 확인하세요.' >&2; exit 1; }
     export FASTDDS_BUILTIN_TRANSPORTS=UDPv4 PYTHONNOUSERSITE=1
     timeout 16s python3 -BPu "$kit/preflight.py"

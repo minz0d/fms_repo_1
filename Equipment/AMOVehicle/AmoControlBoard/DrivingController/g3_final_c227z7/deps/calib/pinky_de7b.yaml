@@ -1,0 +1,14 @@
+geometry_status: surveyed
+calibration_id: pinky_de7b_approx_20261202b
+image_size: [640, 480]
+camera_matrix:
+- [637.0, 0.0, 320.0]
+- [0.0, 637.0, 240.0]
+- [0.0, 0.0, 1.0]
+optical_to_base:
+- [0.0, -0.135716, 0.990748, 0.04]
+- [-1.0, -0.0, 0.0, 0.0]
+- [0.0, -0.990748, -0.135716, 0.062]
+- [0.0, 0.0, 0.0, 1.0]
+distortion_coefficients: [0.0, 0.0, 0.0, 0.0, 0.0]
+lane_width_m: 0.19
