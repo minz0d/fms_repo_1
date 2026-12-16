@@ -23,7 +23,7 @@ from amo_admin.ui import labels
 
 WARNINGS = frozenset({
     'NEEDS_OPERATOR', 'LINK_LOST', 'STATE_MISMATCH', 'EMERGENCY_STOP',
-    'COMMAND_NO_ACK', 'COMMAND_SEND_FAILED', 'STATE_ADOPTED',
+    'COMMAND_NO_ACK', 'COMMAND_SEND_FAILED', 'STATE_ADOPTED', 'VEHICLE_STUCK',
 })  # fmt: skip
 
 
@@ -34,6 +34,8 @@ def reason(v: Vehicle) -> str:
         return f'비상 정지({labels.STOP_REASONS.get(v.stop_reason, "")}) · 확인 후 승인'
     if v.needs_operator:
         return '재연결·이동 실패·상태 불일치 · 확인 후 승인'
+    if v.stuck_since is not None and not v.stopped:
+        return '운행 중인데 움직이지 않음 · 현장에서 차량 위치와 앞을 확인'
     return f'정지: {labels.STOP_REASONS.get(v.stop_reason, "")}'
 
 
@@ -73,7 +75,9 @@ class AlertPanel(QWidget):
         for e in snapshot.events:
             if e.type in WARNINGS:
                 when = e.time.astimezone().strftime('%H:%M:%S') if e.time else ''
-                self.events.addItem(f'{when}  {e.vehicle or "-"}  {e.type}')
+                self.events.addItem(
+                    f'{when}  {e.vehicle or "-"}  {labels.event(e.type)}'
+                )
 
     def _card(self, v: Vehicle) -> QFrame:
         card = QFrame()

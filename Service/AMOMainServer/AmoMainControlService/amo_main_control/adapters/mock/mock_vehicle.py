@@ -91,14 +91,27 @@ class MockVehicleLink:
             self._change_state(
                 car, command, _DRIVE_STATE[TargetKind(command.target_kind)]
             )
-            car.drive = command
+            car.drive, car.route = command, command.route
             self._event(car, command, VehicleEventType.DEPARTED)
+        elif command.type is CommandType.APPLY_ROUTE:
+            drive = car.drive
+            if drive is None or command.route_revision_id != drive.command_id:
+                self._result(car, command, CommandResult.REJECTED)
+                return
+            car.route = command.route
+            self._event(car, command, VehicleEventType.ROUTE_APPLIED)
+            self._result(car, command, CommandResult.COMPLETED)
         elif command.type is CommandType.ENTER_WAIT:
             self._change_state(car, command, VehicleState(command.wait_mode))
             self._result(car, command, CommandResult.COMPLETED)
         elif command.type is CommandType.STOP:
             car.halted = True
-            self._event(car, command, VehicleEventType.STOPPED, StopReason.OPERATOR)
+            reason = (
+                StopReason(command.reason_code)
+                if command.reason_code
+                else StopReason.OPERATOR
+            )
+            self._event(car, command, VehicleEventType.STOPPED, reason)
             self._result(car, command, CommandResult.COMPLETED)
         elif command.type is CommandType.RESUME:
             car.halted = False
@@ -147,7 +160,7 @@ class MockVehicleLink:
                     x_m=car.x_m,
                     y_m=car.y_m,
                     yaw_rad=car.yaw_rad,
-                    speed_mps=0.0 if car.drive is None else car.speed_mps,
+                    speed_mps=car.speed_mps,  # The simulator zeroes it when idle.
                     battery_v=car.battery_v,
                 )
             )

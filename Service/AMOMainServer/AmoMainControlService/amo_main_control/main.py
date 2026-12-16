@@ -45,13 +45,17 @@ def main() -> None:
     with ExitStack() as stack:
         runtime = build(settings, stack)
         stop = threading.Event()
+        loops = list(runtime.workers)
         if runtime.simulator is not None:
+            loops.append(runtime.simulator.run)
+        for index, loop in enumerate(loops):
             worker = threading.Thread(
-                target=runtime.simulator.run, args=(stop,), name='sim', daemon=True
+                target=loop, args=(stop,), name=f'worker-{index}', daemon=True
             )
             worker.start()
             stack.callback(worker.join, 5)
-            stack.callback(stop.set)  # Runs before join (last in, first out).
+        if loops:
+            stack.callback(stop.set)  # Runs before the joins (last in, first out).
         try:
             asyncio.run(serve(settings, runtime))
         except KeyboardInterrupt:

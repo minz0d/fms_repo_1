@@ -34,7 +34,7 @@ def command_row(
 ) -> dict[str, Any]:
     target = ' '.join(
         str(params[k])
-        for k in ('target_kind', 'target_place_key', 'wait_mode')
+        for k in ('target_kind', 'target_place_key', 'wait_mode', 'reason_code')
         if params.get(k)
     )
     return {

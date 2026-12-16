@@ -34,6 +34,11 @@ class LocalizerConfig:
     yaw_accept: float = 0.26  # rad; larger heading errors are not trusted.
     along_gain: float = 0.15
     along_reach_m: float = 0.12  # Largest along-lane shift tried.
+    # Along shifts correct odometry scale, a few percent of the travel: more
+    # than this share of the odometry travel since the last shift is a bad fit
+    # (a heading error in a bend), which would otherwise drag the estimate
+    # back as fast as the robot drives and freeze it.
+    along_share: float = 0.15
     along_min_cost: float = 0.005  # Along/sideways leverage per point.
 
 
@@ -44,6 +49,8 @@ class Localizer:
         self.source = 'none'  # none, start, tf
         self.last_error = 0.0
         self.last_shift = 0.0
+        self._travel_since_shift = 0.0
+        self._last_odom_xy: tuple[float, float] | None = None
 
     @property
     def ready(self) -> bool:
@@ -69,6 +76,13 @@ class Localizer:
         co, si = math.cos(a), math.sin(a)
         delta = (c[0] - (co * c[0] - si * c[1]), c[1] - (si * c[0] + co * c[1]), a)
         self.map_from_odom = compose(delta, self.map_from_odom)
+
+    def travelled(self, odom: Pose) -> None:
+        """Account odometry travel, the budget for along-lane shifts."""
+        xy = (odom[0], odom[1])
+        if self._last_odom_xy is not None:
+            self._travel_since_shift += math.dist(xy, self._last_odom_xy)
+        self._last_odom_xy = xy
 
     def correct(
         self, lane_odom: list[Point], path: Polyline, d: float, robot: Pose
@@ -144,6 +158,10 @@ class Localizer:
             if abs(a) > cfg.along_reach_m:
                 return
         shift = cfg.along_gain * a
+        budget = cfg.along_share * self._travel_since_shift
+        if abs(shift) > budget:
+            shift = math.copysign(budget, shift)
+        self._travel_since_shift = 0.0
         self.map_from_odom = compose(
             (shift * t[0], shift * t[1], 0.0), self.map_from_odom
         )

@@ -1,4 +1,4 @@
-"""The one place that sends a vehicle somewhere (MOVE_TO).
+"""The one place that sends a vehicle somewhere (MOVE_TO), with its route.
 
 Services never send MOVE_TO directly. They change the ride or dispatch, then
 call `resume()`, which works out where the vehicle should go from the records
@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from amo_main_control.application.context import FmsContext
 from amo_main_control.application.records import Command, Vehicle
+from amo_main_control.application.routing import plan_for
 from amo_main_control.domain.enums import (
     CommandStatus,
     CommandType,
@@ -63,7 +64,7 @@ def target_of(ctx: FmsContext, vehicle: Vehicle) -> Target | None:
             return Target(dispatch.id, TargetKind.DEST, request.destination)
         return None
     if vehicle.state in _HOME_FROM or vehicle.state is S.TO_DEPOT:
-        return Target(0, TargetKind.DEPOT, ctx.settings.depot_place_key)
+        return Target(0, TargetKind.DEPOT, ctx.home_for(vehicle))
     return None
 
 
@@ -98,7 +99,7 @@ def has_open_drive(ctx: FmsContext, vehicle: Vehicle, dispatch_id: int) -> bool:
 
 
 def send_home(ctx: FmsContext, vehicle: Vehicle) -> bool:
-    """MOVE_TO DEPOT, e.g. to override a drive to a cancelled pickup.
+    """MOVE_TO home (the depot or a stand), e.g. after a cancelled pickup.
 
     Commands reach the vehicle in order on one reliable topic, so a MOVE_TO
     PICKUP it has not started yet is followed by this one. If the vehicle may
@@ -108,12 +109,14 @@ def send_home(ctx: FmsContext, vehicle: Vehicle) -> bool:
         vehicle.needs_home = True
         return False
     vehicle.needs_home = False
+    depot = ctx.home_for(vehicle)
     ctx.issue(
         vehicle,
         0,
         CommandType.MOVE_TO,
+        route=plan_for(ctx, vehicle, depot),
         target_kind=TargetKind.DEPOT,
-        target_place_key=ctx.settings.depot_place_key,
+        target_place_key=depot,
     )
     return True
 
@@ -133,6 +136,7 @@ def resume(ctx: FmsContext, vehicle: Vehicle) -> bool:
         vehicle,
         target.dispatch_id,
         CommandType.MOVE_TO,
+        route=plan_for(ctx, vehicle, target.place_key),
         target_kind=target.kind,
         target_place_key=target.place_key,
     )

@@ -130,3 +130,79 @@ def test_vehicles_are_redrawn_without_touching_the_map(window) -> None:
     before = len(win.map.scene().items())
     api.snapshot.emit(win.snapshot)
     assert len(win.map.scene().items()) == before
+
+
+def test_login_dialog_is_prefilled_from_the_given_account(qtbot) -> None:
+    from amo_admin.api import FmsApi
+    from amo_admin.net.client import Server
+    from amo_admin.ui.login import LoginDialog
+
+    dialog = LoginDialog(
+        FmsApi(), Server('127.0.0.1', 18087), email='admin@amo.local', password='pw'
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.email.text() == 'admin@amo.local'
+    assert dialog.password.text() == 'pw'
+
+
+def test_event_details_and_commands_read_in_korean() -> None:
+    from amo_admin.ui import labels
+
+    labels.set_places({})  # Place names are tested on their own below.
+
+    assert labels.event('INTERSECTION_HOLD') == '교차로·합류 대기'
+    assert labels.event('SOMETHING_NEW') == 'SOMETHING_NEW'  # Never hidden.
+    assert labels.event_detail('to=S2 lanes=9 eta=64 avoid=left_in_b') == (
+        '목적지 S2 · 차로 9 · 예상(초) 64 · 회피 left_in_b'
+    )
+    assert labels.event_detail('zone=merge-YL-N after=PINKY-03') == (
+        '구역 북쪽 합류 · 먼저 지나는 차 PINKY-03'
+    )
+    assert labels.event_detail('command=MOVE_TO from=IDLE state=TO_PICKUP') == (
+        '대기 → 승차지 이동 · 명령 이동'
+    )
+    assert labels.event_detail('MAIN_CONTROL') == 'MAIN_CONTROL'
+    assert labels.command_target('INTERSECTION_WAIT') == '교차로 대기'
+    assert labels.command_target('DEPOT DEPOT') == '차고'
+    assert labels.command_target('PICKUP S7') == '승차 S7'
+
+
+def test_a_vehicle_held_at_a_junction_does_not_ask_for_the_operator() -> None:
+    from amo_admin.model import Vehicle
+
+    held = Vehicle(
+        1, 'PINKY-01', 'TO_PICKUP', 'CONNECTED', stop_reason='INTERSECTION_WAIT'
+    )
+    stopped = Vehicle(2, 'PINKY-02', 'TO_PICKUP', 'CONNECTED', stop_reason='OPERATOR')
+    assert not held.needs_attention
+    assert stopped.needs_attention
+
+
+def test_places_show_their_names(window) -> None:
+    from amo_admin.ui import labels
+
+    assert labels.place('S8') == '학교(S8)'
+    assert labels.place('X9') == 'X9'
+    assert labels.command_target('PICKUP S8') == '승차 학교(S8)'
+    assert labels.event_detail('to=S2 lanes=9') == '목적지 병원(S2) · 차로 9'
+    assert labels.command_target('DEPOT DEPOT') == '차량 대기소(DEPOT)'
+
+
+def test_a_driving_vehicle_that_does_not_move_asks_for_the_operator() -> None:
+    from datetime import UTC, datetime
+
+    from amo_admin.model import Vehicle, _vehicle
+    from amo_admin.ui import alerts, labels
+
+    since = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+    stuck = Vehicle(1, 'PINKY-01', 'TO_DEST', 'CONNECTED', stuck_since=since)
+    assert stuck.needs_attention
+    assert '움직이지 않음' in alerts.reason(stuck)
+    row = {'id': 1, 'stuckSince': '2026-12-15T09:00:00Z'}
+    assert _vehicle(row).stuck_since == since
+    assert _vehicle({'id': 2}).stuck_since is None
+    assert 'VEHICLE_STUCK' in alerts.WARNINGS
+    assert labels.event('VEHICLE_STUCK') == '움직이지 않음'
+    assert labels.event_detail('for=47 lane=x_n_e near=PINKY-04 gap=0.25') == (
+        '경과(초) 47 · 차로 x_n_e · 가까운 차 PINKY-04 · 거리(m) 0.25'
+    )

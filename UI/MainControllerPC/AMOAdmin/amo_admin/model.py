@@ -30,17 +30,24 @@ class Vehicle:
     needs_operator: bool = False
     last_report_at: datetime | None = None
     unavailable_reason: str | None = None
+    stuck_since: datetime | None = None  # On a drive but not moving since then.
 
     @property
     def stopped(self) -> bool:
         return self.stop_reason is not None
 
     @property
+    def held(self) -> bool:
+        """Waiting at a junction or merge for Main Control: it goes by itself."""
+        return self.stop_reason == 'INTERSECTION_WAIT'
+
+    @property
     def needs_attention(self) -> bool:
         """Shown in the alert list: the operator should look at it."""
         # A vehicle that never registered (UNKNOWN) may simply be switched off.
         lost = self.connection == 'DISCONNECTED'
-        return self.needs_operator or self.stopped or lost
+        stuck = self.stuck_since is not None
+        return self.needs_operator or (self.stopped and not self.held) or lost or stuck
 
     def age_s(self, now: datetime) -> float | None:
         if self.last_report_at is None:
@@ -131,6 +138,7 @@ def _vehicle(r: dict) -> Vehicle:
         needs_operator=r.get('needsOperator') is True,
         last_report_at=_time(r.get('lastReportAt')),
         unavailable_reason=_text(r.get('unavailableReason')),
+        stuck_since=_time(r.get('stuckSince')),
     )
 
 

@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from amode_map.route import NoRoute
+
 from amode_drive.follow import Limits, ramp, stop_cap, track
 from amode_drive.geometry import Point, Polyline, Pose, apply_all, inverse
 from amode_drive.lanechange import LaneChangeConfig, LaneChanger
@@ -72,6 +74,10 @@ def _lead_in(pts: list[Point], bend: float) -> list[Point]:
     return [*reversed(out), *pts]
 
 
+STILL_M = 0.0005  # Less odometry travel than this per step: standing still.
+RETARGET_BACK_M = 0.3  # A retargeted mission's path starts this far behind the robot.
+
+
 class Brain:
     def __init__(self, dmap: DriveMap, config: BrainConfig | None = None) -> None:
         self.dmap = dmap
@@ -85,6 +91,7 @@ class Brain:
         self.t: float | None = None
         self.reject_since: float | None = None
         self._still_yaw: float | None = None
+        self._last_odom: Pose | None = None
         self._again = False
         self.events: list[tuple[float, str]] = []
 
@@ -94,6 +101,49 @@ class Brain:
             self.loc.anchor(self.mission.start_pose, odom)
         self.speeds.rule.reset()
         self.events.append((self.t or 0.0, f'start {name}'))
+
+    def retarget(self, stops: list[Stop], odom: Pose, name: str = '') -> bool:
+        """A new mission while driving: keep the localizer.
+
+        `start()` anchors the map to the first stop as if the robot stood
+        exactly there. Standing still that is right (the robot waits at a kerb,
+        aligned with its lane) and it also resets the heading, which the lane
+        corrections do not hold against gyro drift. Done while driving (Main
+        Control sends a new route, the agent re-sends a lost drive) it throws
+        the belief off by the lateral offset and, in a bend, by the heading,
+        and the filter does not recover; so a moving robot keeps its belief and
+        only the mission changes. The caller decides by measured motion. False
+        (nothing changed) when the belief is not near the first stop.
+        """
+        if not self.loc.ready:
+            return False
+        pose = self.loc.to_map(odom)
+        graph = self.dmap.graph
+        lane, s = stops[0]
+        if math.dist(pose[:2], graph.lanes[lane].at(s)[:2]) > 0.15:
+            return False
+        # Plan from behind the robot: a path that begins at the robot has
+        # nothing behind it, and in a bend the along-lane fit of the localizer
+        # then drags the belief back to the path start every frame.
+        back = RETARGET_BACK_M
+        if s >= back:
+            first = (lane, s - back)
+        else:
+            before = graph.predecessors.get(lane, ())
+            prev = next((p for p in before if graph.lanes[p].length > back - s), None)
+            first = (
+                (prev, graph.lanes[prev].length - (back - s)) if prev else (lane, 0.0)
+            )
+        try:
+            mission = Mission(self.dmap, [first, *stops[1:]], name)
+        except (ValueError, NoRoute):
+            return False
+        self.mission = mission
+        self.changer = LaneChanger(self.config.lane_change)
+        self.speeds.rule.reset()
+        self.mission.track(pose)
+        self.events.append((self.t or 0.0, f'retarget {name}'))
+        return True
 
     def hold(self, on: bool) -> None:
         self.held = on
@@ -110,9 +160,12 @@ class Brain:
             self.loc.set_tf(s.map_from_odom)
         if m is None or not self.loc.ready:
             return self._idle('idle')
+        # Standing still - between rides as well as at a line - the gyro still
+        # drifts; cancel it before the next mission starts on a wrong heading.
+        self._hold_heading(s.odom)
+        self.loc.travelled(s.odom)
         if m.done:
             return self._idle('arrived')
-        self._hold_heading(s.odom)
         pose = self.loc.to_map(s.odom)
         d = m.track(pose)
         seen = s.lane is not None and s.t - s.lane_t <= cfg.vision_age_s
@@ -168,9 +221,18 @@ class Brain:
                        route, self.held, info)  # fmt: skip
 
     def _hold_heading(self, odom: Pose) -> None:
-        """Standing still the robot cannot turn: cancel gyro drift (ZUPT)."""
-        if self.v > 0.0 or self._still_yaw is None:
-            self._still_yaw = odom[2] if self.v == 0.0 else None
+        """Standing still the robot cannot turn: cancel gyro drift (ZUPT).
+
+        Still means the wheels did not move since the last step, not that the
+        brain commanded zero: a robot ordered to stop in a bend keeps turning
+        while it brakes, and cancelling that turn as drift threw the heading
+        off by a few degrees at every such stop.
+        """
+        last = self._last_odom
+        self._last_odom = odom
+        moving = last is None or math.dist(odom[:2], last[:2]) > STILL_M
+        if moving or self._still_yaw is None:
+            self._still_yaw = None if moving else odom[2]
             return
         drift = odom[2] - self._still_yaw
         if abs(drift) > 1e-6:

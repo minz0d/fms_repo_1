@@ -62,6 +62,10 @@ class VehicleView:
     state: VehicleState
     open_dispatch_id: int = 0
     open_command_ids: frozenset[int] = field(default_factory=frozenset)
+    # Dispatch of each command sent in this epoch (open or settled): an event
+    # about a command is judged against that command's dispatch, so a DEPARTED
+    # for a drive home still applies when a new ride was assigned meanwhile.
+    command_dispatch: Mapping[int, int] = field(default_factory=dict)
 
 
 def check_link(report: Report, vehicle: VehicleView | None) -> ResultCode | None:
@@ -86,9 +90,16 @@ def check_report(
     if failed is not None or vehicle is None:
         return failed or ResultCode.UNKNOWN_VEHICLE
     if report.event_type not in VEHICLE_FACTS:
-        if report.dispatch_id != vehicle.open_dispatch_id:
+        about = (
+            vehicle.command_dispatch.get(report.command_id)
+            if report.command_id
+            else None
+        )
+        expected = about if about is not None else vehicle.open_dispatch_id
+        if report.dispatch_id != expected:
             return ResultCode.OTHER_DISPATCH
-        if report.command_id and report.command_id not in vehicle.open_command_ids:
+        known = report.command_id in vehicle.open_command_ids or about is not None
+        if report.command_id and not known:
             return ResultCode.UNKNOWN_COMMAND
     if report.event_type is VehicleEventType.STATE_CHANGED:
         if report.state_from is not vehicle.state or report.state_to is None:

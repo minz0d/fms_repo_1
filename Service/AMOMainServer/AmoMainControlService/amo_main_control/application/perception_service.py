@@ -86,3 +86,24 @@ class PerceptionService:
             # restart approval (motion.resume).
             motion.resume(ctx, vehicle)
         ctx.flush()
+
+    def confirm_by_operator(
+        self, request_id: int, kind: CheckKind, account_id: int
+    ) -> None:
+        """The "출발" fallback: staff confirm boarding or alighting by hand.
+
+        Used while the vision check (SR-009) is not connected. Same rules as a
+        vision result; the key names the account, so it is kept apart.
+        """
+        with self.ctx.store.transaction() as store:
+            dispatch = store.open_dispatch_of_request(request_id)
+            if dispatch is None:
+                raise CheckRejected(f'request {request_id} has no vehicle')
+            vehicle_id = dispatch.vehicle_id
+        self.on_passenger_check(
+            request_id,
+            vehicle_id,
+            kind,
+            CheckResult.CONFIRMED,
+            f'operator-{account_id}-{kind}',
+        )

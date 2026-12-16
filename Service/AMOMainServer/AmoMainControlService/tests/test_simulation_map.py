@@ -71,3 +71,46 @@ def test_each_car_starts_in_its_own_depot_bay() -> None:
         cars = sorted(runtime.simulator.link.cars.values(), key=lambda c: c.vehicle_no)
         assert [(c.x_m, c.y_m) for c in cars] == [SIM_PLACES[b] for b in BAYS]
         assert len(set(BAYS)) == len(cars) == 4
+
+
+def test_cars_keep_their_distance_on_the_road() -> None:
+    """Mock cars follow at a gap instead of driving through each other."""
+    import math
+
+    runtime, stack = simulation()
+    with stack:
+        sim = runtime.simulator
+        yard = [SIM_PLACES[k] for k in (*BAYS, 'DEPOT')]
+        closest = math.inf
+        for _ in range(600):
+            sim.step(1.0)
+            cars = list(sim.link.cars.values())
+            for i, a in enumerate(cars):
+                if min(math.dist((a.x_m, a.y_m), p) for p in yard) < 0.3:
+                    continue  # The yard: cars may creep past each other there.
+                for b in cars[i + 1 :]:
+                    closest = min(closest, math.dist((a.x_m, a.y_m), (b.x_m, b.y_m)))
+        assert closest > 0.1
+
+
+def test_with_stands_idle_cars_wait_on_the_road_not_in_their_bays() -> None:
+    """A car that reaches a stand stays there; only the depot leads to a bay."""
+    import math
+
+    stack = ExitStack()
+    settings = Settings(
+        simulation=True, dev_password='pw', use_stands=True, sim_ride_every_s=150.0
+    )
+    runtime = build(settings, stack)
+    with stack:
+        sim = runtime.simulator
+        stands = {k: SIM_PLACES[k] for k in GRAPH.places_of('stand')}
+        seen: set[str] = set()
+        for _ in range(900):
+            sim.step(1.0)
+            for car in sim.link.cars.values():
+                for key, point in stands.items():
+                    idle = car.drive is None and car.speed_mps == 0.0
+                    if idle and math.dist((car.x_m, car.y_m), point) < 0.02:
+                        seen.add(key)
+        assert seen  # Some car waited at a stand, standing on it.
