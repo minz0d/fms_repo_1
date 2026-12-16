@@ -142,9 +142,10 @@ class SimCar:
             believed = (
                 self.brain.loc.to_map(self.car.odom) if self.brain.loc.ready else None
             )
-            moving = abs(self.car.v) > 0.005  # Standing still: re-anchor is right.
+            # As brain_node does: a start while moving keeps the belief.
+            moving = abs(self.car.v) > 0.005
             kept = (
-                self.fleet.args.keep_localizer
+                not self.fleet.args.always_reanchor
                 and moving
                 and self.brain.mission is not None
                 and self.brain.retarget(list(c.stops), self.car.odom, c.name)
@@ -452,7 +453,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         '--keep-localizer',
         action='store_true',
-        help='a start while driving keeps the brain localizer (no re-anchor)',
+        help='accepted for older commands; this is the default now',
+    )
+    ap.add_argument(
+        '--always-reanchor',
+        action='store_true',
+        help='re-anchor the brain on every start, also while driving (how '
+        'brain_node behaved before retarget; not what the robots run)',
     )
     ap.add_argument('-v', '--verbose', action='store_true')
     args = ap.parse_args(argv)
