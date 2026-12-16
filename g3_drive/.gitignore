@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+*.jsonl
+*.mp4
+*.bag
+*.db3
+*.mcap
+calib/
+amode_runs/
