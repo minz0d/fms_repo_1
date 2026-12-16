@@ -186,3 +186,23 @@ def test_places_show_their_names(window) -> None:
     assert labels.command_target('PICKUP S8') == '승차 학교(S8)'
     assert labels.event_detail('to=S2 lanes=9') == '목적지 병원(S2) · 차로 9'
     assert labels.command_target('DEPOT DEPOT') == '차량 대기소(DEPOT)'
+
+
+def test_a_driving_vehicle_that_does_not_move_asks_for_the_operator() -> None:
+    from datetime import UTC, datetime
+
+    from amo_admin.model import Vehicle, _vehicle
+    from amo_admin.ui import alerts, labels
+
+    since = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+    stuck = Vehicle(1, 'PINKY-01', 'TO_DEST', 'CONNECTED', stuck_since=since)
+    assert stuck.needs_attention
+    assert '움직이지 않음' in alerts.reason(stuck)
+    row = {'id': 1, 'stuckSince': '2026-12-15T09:00:00Z'}
+    assert _vehicle(row).stuck_since == since
+    assert _vehicle({'id': 2}).stuck_since is None
+    assert 'VEHICLE_STUCK' in alerts.WARNINGS
+    assert labels.event('VEHICLE_STUCK') == '움직이지 않음'
+    assert labels.event_detail('for=47 lane=x_n_e near=PINKY-04 gap=0.25') == (
+        '경과(초) 47 · 차로 x_n_e · 가까운 차 PINKY-04 · 거리(m) 0.25'
+    )

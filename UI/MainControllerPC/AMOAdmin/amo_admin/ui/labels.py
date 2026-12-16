@@ -91,6 +91,8 @@ EVENTS = {
     'RESUMED': '재개',
     'ROUTE_APPLIED': '경로 적용',
     'EMERGENCY_STOP': '비상 정지',
+    'VEHICLE_STUCK': '움직이지 않음',
+    'VEHICLE_UNSTUCK': '다시 움직임',
 }
 # Words in an event's detail (`key=value`, see Main Control snapshot.event_detail).
 # Why a vehicle waits at a junction or merge (reservation rule).
@@ -109,6 +111,10 @@ DETAIL_WORDS = {
     'zone': '구역',
     'after': '먼저 지나는 차',
     'why': '대기 이유',
+    'for': '경과(초)',
+    'lane': '차로',
+    'near': '가까운 차',
+    'gap': '거리(m)',
     'request': '호출',
     'command': '명령',
     'result': '응답',

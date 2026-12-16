@@ -45,6 +45,7 @@ class FmsSettings:
     dwell_s: float = 15.0  # Boarding or alighting, per stop.
     reserve_margin_s: float = 10.0  # A busy vehicle must win by this much.
     reroute_every_s: float = 3.0  # Least time between route checks per vehicle.
+    stuck_after_s: float = 45.0  # On a drive, not stopped, not moving: flag it.
     # Idle vehicles wait at the map's stands instead of the depot (stands.py).
     use_stands: bool = False
     stand_min_percent: float = 70.0  # Below this a vehicle goes to its bay.

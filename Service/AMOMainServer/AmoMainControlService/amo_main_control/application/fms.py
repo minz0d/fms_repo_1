@@ -18,6 +18,7 @@ from amo_main_control.application.ride_service import RideService
 from amo_main_control.application.routing import RouteService
 from amo_main_control.application.stands import StandService
 from amo_main_control.application.store import Store
+from amo_main_control.application.stuck_watch import StuckWatch
 
 
 class Fms:
@@ -35,6 +36,7 @@ class Fms:
         self.dispatch = DispatchService(self.ctx)
         self.routing = RouteService(self.ctx)
         self.intersections = IntersectionService(self.ctx, self.routing)
+        self.stuck = StuckWatch(self.ctx)
         self.rides = RideService(self.ctx, self.dispatch)
         self.reports = VehicleReportService(
             self.ctx, self.dispatch, self.routing, self.intersections
@@ -55,6 +57,7 @@ class Fms:
         self.links.check_acks()
         self.routing.check_all()
         self.intersections.check_all()
+        self.stuck.check_all()
 
     def add_vehicle(self, vehicle_no: str) -> Vehicle:
         with self.store.transaction() as store:

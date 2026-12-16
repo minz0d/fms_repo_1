@@ -99,6 +99,7 @@ class MemoryOperations:
             'speedMps': _number(v.speed_mps) if sampled else None,
             'dispatchEnabled': v.dispatch_enabled,
             'needsOperator': v.awaiting_restart,
+            'stuckSince': utc(v.stuck_since),
             'lastReportAt': utc(v.last_report_at),
             'unavailableReason': (
                 policy.unavailable_reason(candidate, self._energy)
@@ -126,7 +127,8 @@ def _seconds(value: Any) -> str | None:
 def event_detail(store: Store, e: Event) -> str:
     """The event's facts as `key=value` words; the screen names them in Korean.
 
-    Keys: to, lanes, eta (s), avoid, blocked, rev, zone, after (vehicle),
+    Keys: to, lanes, eta (s), avoid, blocked, rev, zone, after (vehicle), why,
+    for (s), lane, near (vehicle), gap (m),
     request, from, state, place, stop, command, result, refused (a report
     that was not applied: its result code). Empty values are left out.
     """
@@ -151,6 +153,15 @@ def event_detail(store: Store, e: Event) -> str:
         }
     elif t == 'INTERSECTION_GRANT':
         words = {'zone': d.get('zone')}
+    elif t == 'VEHICLE_STUCK':
+        words = {
+            'for': _seconds(d.get('stood_s')),
+            'lane': d.get('lane'),
+            'near': d.get('near'),
+            'gap': d.get('near_m'),
+        }
+    elif t == 'VEHICLE_UNSTUCK':
+        words = {'for': _seconds(d.get('stood_s'))}
     elif t.startswith(('PASSENGER_', 'REQUEST_', 'DISPATCH_ENDED')):
         words = {'request': e.request_id}
     elif t in ('DISPATCH_RESERVED', 'DISPATCH_ASSIGNED'):
