@@ -275,6 +275,9 @@ class FmsLink:
         self.board = None  # Board pose = board . odometry pose, for this run.
         self.corner_ends = []  # Planned end of each corner of this run.
         self.rebased = ''  # Stage id whose reference heading the link set.
+        self.assist = None  # fms_assist.Assist: AMCL monitor, entry and RPP.
+        self.nav = None  # fms_horizon.Navigator: events ahead, speed advice.
+        self.traffic = None  # fms_traffic.Traffic: distance to the robot ahead.
         for name in ('bend_edge', 'dash_edge'):
             if hasattr(g3, name):
                 setattr(g3, name, self.gated(getattr(g3, name)))
@@ -395,6 +398,13 @@ class FmsLink:
         if self.retried_too_often():
             return self.stationary('stuck')
         out = self.hold_gap(sense, self._step(sense))
+        if self.assist is not None:
+            out = self.assist.apply(sense, out)
+        if self.traffic is not None:
+            here = self.nav.place() if self.nav is not None else self.s(self.g3.d)
+            out = self.traffic.apply(sense, out, here)
+        if self.nav is not None:
+            out = self.nav.apply(sense, out)
         if CORNERS:
             self.anchor()
         return out
@@ -606,6 +616,8 @@ class FmsLink:
         if math.dist(compose(g3.board_odom, odom)[:2], goal[:2]) < SAME_PLACE_M:
             self.state, self.at = 'arrived', goal
             return None
+        if self.assist is not None and (why := self.assist.start_refusal()):
+            return why
         self.planned = self.last_event = None
         board = g3.board_odom
         self.send_goal(goal)
@@ -629,6 +641,10 @@ class FmsLink:
         if self.trail and math.dist(self.trail[-1], odom[:2]) > TRAIL_JUMP:
             self.trail = []  # Moved by hand: the old heading no longer applies.
         self.line, self.in_gap = None, ''
+        if self.assist is not None:
+            self.assist.reset()
+        if self.nav is not None:
+            self.nav.reset()
         return None
 
     def lidar_fresh(self):
@@ -671,6 +687,12 @@ class FmsLink:
             doc['why'] = self.why
         if self.in_gap and not self.in_gap.startswith('?'):
             doc['gap'] = self.in_gap
+        if self.assist is not None:
+            doc.update(self.assist.status())
+        if self.nav is not None:
+            doc.update(self.nav.status())
+        if self.traffic is not None:
+            doc.update(self.traffic.status())
         return doc
 
 
@@ -707,5 +729,83 @@ def attach(node):
         return link.planned
 
     g3_control.plan = remembered
+    link.assist = assist(node, link, g3_control.BOARD)
+    link.nav = navigator(node, link)
+    link.traffic = traffic(node, link)
     node.get_logger().info(f'FMS link on | start pose from {link.localize}')
     return link
+
+
+def assist(node, link, board):
+    """AMCL pose for fms_assist: map -> odom (/tf), its spread (/amcl_pose) and
+    the wheel odometry (/odom_wheel when the G3 processes read the fused one)."""
+    import fms_assist
+    from geometry_msgs.msg import PoseWithCovarianceStamped
+    from nav_msgs.msg import Odometry
+    from rclpy.qos import qos_profile_sensor_data as sd
+    from tf2_msgs.msg import TFMessage
+
+    live = fms_assist.LivePose()
+
+    def yaw(q):
+        return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+    def on_wheel(msg):
+        p = msg.pose.pose
+        live.wheel = (p.position.x, p.position.y, yaw(p.orientation))
+
+    def on_tf(msg):
+        for t in msg.transforms:
+            ids = t.header.frame_id.strip('/'), t.child_frame_id.strip('/')
+            if ids == ('map', 'odom'):
+                p, q = t.transform.translation, t.transform.rotation
+                live.board_odom = compose(board, (p.x, p.y, yaw(q)))
+                live.tf_t = node.now()  # AMCL post-dates the stamp by 1 s.
+
+    def on_amcl(msg):
+        c = msg.pose.covariance
+        live.std_xy = math.sqrt(max(c[0], c[7], 0.0))
+        live.std_yaw = math.sqrt(max(c[35], 0.0))
+
+    wheel = '/odom_wheel' if os.environ.get('AMODE_FMS_EKF') == '1' else '/odom'
+    node.create_subscription(Odometry, wheel, on_wheel, sd)
+    node.create_subscription(TFMessage, '/tf', on_tf, sd)
+    node.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', on_amcl, 5)
+    on = [n for n in ('RPP', 'ENTRY', 'START_CHECK') if getattr(fms_assist, n)]
+    node.get_logger().info(f'FMS assist | AMCL monitor on | {", ".join(on) or "-"}')
+    return fms_assist.Assist(link, live, node.get_logger().info)
+
+
+def navigator(node, link):
+    """The navigation layer, and /amode/horizon (JSON, 2 Hz) for monitors."""
+    import fms_horizon
+    from std_msgs.msg import String
+
+    nav = fms_horizon.Navigator(link, link.assist.live, node.get_logger().info)
+    pub = node.create_publisher(String, '/amode/horizon', 1)
+
+    def publish():
+        if link.mission is None or link.run is None or not nav.events:
+            return
+        doc = {'mission': link.mission, 's_m': round(nav.s, 3), **nav.status()}
+        doc['ahead'] = fms_horizon.ahead(nav.events, nav.s)
+        pub.publish(String(data=json.dumps(doc)))
+
+    node.create_timer(0.5, publish)
+    vmax = fms_horizon.VMAX
+    node.get_logger().info(f'FMS nav on | straight speed up to {vmax:.3f} m/s')
+    return nav
+
+
+def traffic(node, link):
+    """Other robots from Main Control (/amode/traffic) for the following distance."""
+    import fms_traffic
+    from std_msgs.msg import String
+
+    t = fms_traffic.Traffic(link, node.get_logger().info)
+    node.create_subscription(
+        String, '/amode/traffic', lambda m: t.on_message(m.data, node.now()), 5
+    )
+    state = 'on' if t.on else 'off'
+    node.get_logger().info(f'FMS traffic {state} | stop gap {fms_traffic.STOP_M} m')
+    return t

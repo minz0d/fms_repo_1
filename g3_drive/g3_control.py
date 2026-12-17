@@ -2482,7 +2482,7 @@ class Coordinator:
     def follow(self,s,dt,final):
         kind, driver = self.task.kind, self.n.brain
         yaw = wrap(self.stage_yaw - s.odom[2])
-        cap = .060
+        cap = getattr(self, 'cap_hint', None) or .060  # FMS nav: straights only
         if kind in ('merge','straight'):
             cap = min(cap,self.gate_cap(s))
             if not cap:

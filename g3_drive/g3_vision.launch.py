@@ -6,6 +6,8 @@ and the shared map on PYTHONPATH; scripts/laptop.sh does that.
     ros2 launch /opt/amode_final/g3_vision.launch.py vehicle:=pinky_1 scenario:=none
 """
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -30,8 +32,15 @@ ARGS = {
 }
 
 
+# AMODE_FMS_EKF=1: the G3 processes read the fused odometry (odom_ekf.py) as /odom.
+EKF = os.environ.get('AMODE_FMS_EKF') == '1'
+ODOM = '/odom_ekf' if EKF else '/odom'
+
+
 def node(module: str, params: dict) -> ExecuteProcess:
     cmd = ['python3', '-m', f'amode_drive.ros.{module}', '--ros-args']
+    if EKF and module in ('brain_node', 'stopline_node'):
+        cmd += ['-r', '/odom:=/odom_ekf']
     if module == 'brain_node':
         # Match the UDP-only AMCL/guard check. Raw camera images never enter
         # this process. The vision workers share the larger SHM profile.
@@ -55,7 +64,7 @@ def generate_launch_description() -> LaunchDescription:
             'vehicle': v,
             'calibration': Arg('calibration'),
             'lane_backend': Arg('lane_backend'),
-            'odom_topic': '/odom',
+            'odom_topic': ODOM,
             'scan_topic': '/scan',
             'base_frame': 'base_footprint',
             'odom_frame': 'odom',
@@ -71,6 +80,20 @@ def generate_launch_description() -> LaunchDescription:
                 DeclareLaunchArgument(k, default_value=d, description=h)
                 for k, (d, h) in ARGS.items()
             ),  # fmt: skip
+            *(
+                [
+                    ExecuteProcess(
+                        cmd=['env', '-u', 'FASTDDS_DEFAULT_PROFILES_FILE',
+                             '-u', 'FASTRTPS_DEFAULT_PROFILES_FILE',
+                             'FASTDDS_BUILTIN_TRANSPORTS=UDPv4', 'python3', '-BPu',
+                             '/opt/amode_final/odom_ekf.py'],  # As the brain.
+                        output='screen',
+                        name='odom_ekf',
+                    )
+                ]
+                if EKF
+                else []
+            ),
             vision,
             node('camera_receiver', {'vehicle': v, 'port': Arg('udp_port')}),
             node('stopline_node', {'vehicle': v, 'calibration': Arg('calibration')}),
