@@ -42,6 +42,7 @@ from amo_main_control.adapters.mock.simulator import (
 from amo_main_control.adapters.mock.trips import LaneRoutes
 from amo_main_control.adapters.ros.signal_boards import SignalBoards
 from amo_main_control.adapters.ros.signal_feed import SignalFeed
+from amo_main_control.adapters.ros.traffic_feed import TrafficFeed
 from amo_main_control.application.auth import AuthService
 from amo_main_control.application.context import FmsSettings
 from amo_main_control.application.fms import Fms
@@ -98,8 +99,8 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
         accounts, operations = _memory_accounts(settings), None
     auth = AuthService(accounts, secret, settings.session_ttl_s)
     if ros:
-        fms, feed = _ros(settings, stack)
-        workers = [Ticker(fms).run]
+        fms, feed, traffic = _ros(settings, stack)
+        workers = [Ticker(fms).run, traffic.run]
         signals = None
         if feed is not None:
             workers.append(feed.run)
@@ -177,7 +178,9 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
     return fms, simulator
 
 
-def _ros(settings: Settings, stack: ExitStack) -> tuple[Fms, SignalFeed | None]:
+def _ros(
+    settings: Settings, stack: ExitStack
+) -> tuple[Fms, SignalFeed | None, TrafficFeed]:
     """Main Control with the ROS 2 vehicle link; needs ROS 2 and amo_msgs."""
     try:
         from amo_main_control.adapters.ros.rclpy_bus import RclpyBus
@@ -236,4 +239,5 @@ def _ros(settings: Settings, stack: ExitStack) -> tuple[Fms, SignalFeed | None]:
             )
         feed = SignalFeed(buses, controller, lambda: datetime.now(UTC), boards=boards)
         _log.info('Signal master on: phases to /amode/signals_fms in every domain')
-    return fms, feed
+    _log.info('Traffic feed on: other vehicles to /amode/traffic in every domain')
+    return fms, feed, TrafficFeed(link, buses)
