@@ -1,10 +1,10 @@
-"""Read completed single-leg z20 recordings. This tool never imports ROS."""
+"""Read completed single-leg z26 recordings. This tool never imports ROS."""
 import argparse
 from collections import Counter
 import json
 from pathlib import Path
 
-BUILD = 'c2.27z20_codex'
+BUILD = 'c2.27z26_signal'
 D = tuple('D'+str(i) for i in range(1,5))
 S = tuple('S'+str(i) for i in range(1,13))
 
@@ -29,7 +29,7 @@ def read_run(p):
                     stage = event.get('message')
                 elif event.get('event') in ('arrived','abort'):
                     end = event
-                elif 'z20 ' in str(event.get('message','')):
+                elif any(tag in str(event.get('message','')) for tag in ('z20 ', 'z26 ')):
                     note = event.get('message')
             if row.get('kind') == 'status':
                 version |= (event.get('build') == BUILD)
@@ -44,7 +44,7 @@ def read_run(p):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='완료된 z20 단일 주행 로그 요약')
+    parser = argparse.ArgumentParser(description='완료된 z26 단일 주행 로그 요약')
     parser.add_argument('--dir',type=Path, default=Path.home()/'amode_runs')
     args=parser.parse_args()
     ok,attempt=Counter(),Counter()
@@ -62,7 +62,7 @@ def main():
             attempt[a,b]+=1
             if end['event']=='arrived':
                 ok[a,b]+=1
-    print(f'z20 완료 기록 {len(data)}건 · 출발지 식별 {len(attempt)}/180개 조합 · 도착 판정 이력 {len(ok)}/180개 조합')
+    print(f'z26 완료 기록 {len(data)}건 · 출발지 식별 {len(attempt)}/180개 조합 · 도착 판정 이력 {len(ok)}/180개 조합')
     print('지점별 도착 판정 수 / 시도 수. 점은 미시도, 이동 없는 조합은 제외')
     for a in S+D:
         if any(k[0]==a for k in attempt):

@@ -10,3 +10,5 @@ __pycache__/
 *.mcap
 calib/
 amode_runs/
+/signal_v2/assets/*.pt
+/signal_v2/assets/*.part

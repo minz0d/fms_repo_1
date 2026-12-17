@@ -7,6 +7,7 @@ loss of the arm, a localization reset or a terminal result.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from signal_v2.gate import EntryLight
 import json
 import math
 import os
@@ -50,13 +51,17 @@ from camera_road import Connector, observed_exit
 from right_turns_z15 import BR, BL, EAST, WEST, QUARTER, RightTurn, forward, turn_windows
 from west_approach_z16 import WestApproach
 from north_entry_z18 import NorthEntry
+import amode_live_turns as live_turns
+from north_left_z26 import NorthLeft
 from east_merge_z18 import EastStart
 from station_z20 import identify, near_terminal, EndPaint, terminal_error, reserved_bay
 from station_exit_z20 import short_exit, visual_stamp
 from station_paint_z20 import StationPaint, MERGE_KEYS, WEST_MERGE, WEST_WINDOW, ENTRY_WINDOWS
 from right_turns_z15 import quarter
 
+from top_z25 import top_window, diagonal_edge
 Z20 = os.environ.get('AMODE_G3_Z20', '1') == '1'
+Z25 = os.environ.get('AMODE_G3_Z25', '1') == '1'
 
 
 def stationary(reason='idle', **info):
@@ -152,6 +157,8 @@ class Coordinator:
         self.trip = self.task = self.board_odom = None
         self.z20_station = self.z20_origin = ''
         self.z20_stamp = self.z20_receipt = None
+        self.z25_window = self.z25_frame = self.z25_rejected = None
+        self.z25_hits = 0
         self.z20_ready = node.create_publisher(String,'/amode/g3_stations_ready',1)
         node.create_timer(.25, self.station_ready)
         node.create_subscription(PoseStamped,'/amode/g3_preview',self.station_preview,1)
@@ -171,14 +178,24 @@ class Coordinator:
         self.lim = Limits(v_max=.075)
         self.odom_speed = math.inf
         self.had_signal = False
+        self.lamp = EntryLight()
+        self.north_left = None
+        self.signal_at_line = self.signal_entry = False
+        self.preview_lane = {'N':'x_n_e', 'W':'x_w_e', 'E':'x_e_w'}.get(os.getenv('G3_LIGHT_PREVIEW', '').upper())
         self.preview_check = None
         node.create_timer(.25, self.report_preview)
-        node.get_logger().info(f'G3 READY | c2.27z20_codex | stations={Z20} | z18={Z18} | west19={Z19_WEST} | north19={Z19_NORTH} | west left={Z16} | right turns={Z15} | NOLIDAR={NOLIDAR} | /goal_pose | disarmed = preview only | armed = fresh goal')
+        node.get_logger().info(f'G3 READY | c2.27z26_signal | stations={Z20} | V2 TL-N/W/E GREEN x3 | top_filter={Z25} | z18={Z18} | west19={Z19_WEST} | north19={Z19_NORTH} | west left={Z16} | right turns={Z15} | NOLIDAR={NOLIDAR} | /goal_pose | disarmed = preview only | armed = fresh goal')
 
     def station_ready(self):
         now = self.n.now()
         armed = self.guard_doc.get('armed') if 0 <= now-self.seen.get('guard',-math.inf) < 1.2 else None
-        self.z20_ready.publish(as_msg(build='c2.27z20_codex',time=now,armed=armed,
+        if self.preview_lane and not self.trip:
+            if armed is False and self.odom_speed <= .013 and self.n.pending is None:
+                if not self.lamp.head:
+                    self.lamp.select('preview-'+uuid4().hex, self.preview_lane, now)
+            elif self.lamp.head:
+                self.lamp.close()
+        self.z20_ready.publish(as_msg(build='c2.27z26_signal',time=now,armed=armed,
             enabled=Z20, idle=bool(not self.trip and self.n.pending is None and self.odom_speed <= .018),
             localized=bool(not self.trip and self.board_odom is not None and now-self.reset_at >= 1.
                            and 0 <= now-self.seen.get('tf',-math.inf) <= .85)))
@@ -232,12 +249,18 @@ class Coordinator:
         if not self.trip:
             return {}
         now = self.n.now()
+        line_seen = self.mark.line is not None
+        if self.lamp.head and self.task.kind in TURN and self.n.brain and self.n.goal_id == self.stage_id:
+            line_seen = self.n.brain.junction.lines.line is not None
         return dict(bend_check=self.bend_check, route_id=self.run_id, stage_id=self.stage_id, mode=self.mode,
-                    build='c2.27z20_codex', station=self.z20_station, station_from=self.z20_origin,
+                    build='c2.27z26_signal', station=self.z20_station, station_from=self.z20_origin,
                     station_stop=self.z20_receipt, z15=Z15, z16=Z16, z18=Z18, west19=Z19_WEST, north19=Z19_NORTH, stage_lane=self.task.lane, no_lidar_obstacles=NOLIDAR,
                     odom_age_s=round(now-self.seen.get('odom', now), 3),
+                    z25_filtered=self.z25_hits, z25_top_stage=self.z25_frame is not None,
+                    lamp=self.lamp.info(), signal_at_line=self.signal_at_line,
+                    **({'north_left': self.north_left.info} if self.north_left and not self.lamp.committed else {}),
                     scan_age_s=round(now-self.seen.get('scan', now), 3),
-                    line_confirmed=self.mark.line is not None, released=self.released is not None,
+                    line_confirmed=line_seen, released=self.released is not None or self.lamp.committed,
                     action=self.task.kind, action_index=self.index, progress_m=round(self.d,3),
                     goal_odom=self.trip.goal, pose_odom=self.n.odom.latest,
                     goal_error_m=round(math.dist(self.n.odom.latest[:2],self.trip.goal[:2]),3))
@@ -474,7 +497,7 @@ class Coordinator:
             if self.z20_station:
                 if park:
                     text = 'road only '+text
-                text = f'z20 {self.z20_origin or "road"} -> {self.z20_station} | '+text
+                text = f'z26 {self.z20_origin or "road"} -> {self.z20_station} | '+text
             details = dict(start=start, goal=trip.goal, click=click, measured_start=measured,
                            station=self.z20_station, station_from=self.z20_origin,
                            route=[vars_from_section(s) for s in trip.sections])
@@ -507,6 +530,13 @@ class Coordinator:
             self.coast = self.best_path = self.keep = self.vlc_retry = None
             self.retry_n = 0
             self.trip = instructions(trip,self.g,inverse(self.board_odom),raw_target)
+            # A frozen line can only cap speed. A fresh camera line is required for entry.
+            self.light_bars = {line.signal: apply(inverse(self.board_odom),
+                tuple((a+b)*.5 for a,b in zip(*line.ends))) for line in self.g.stop_lines
+                if line.signal in ('TL-N','TL-W','TL-E')}
+            self.z25_window = (top_window(trip.sections, self.trip.actions, inverse(self.board_odom),
+                                          bool(park)) if Z25 else None)
+            details['top_filter_stage'] = self.z25_window[0] if self.z25_window else None
             self.z20_windows = {}
             if self.z20_station and Z15:
                 inv = inverse(self.board_odom)
@@ -520,6 +550,7 @@ class Coordinator:
             self.board_odom = None
             self.seen.pop('tf', None)
             self.had_signal = self.n.heads_t > -math.inf
+            self.lamp.new_goal()
             self.started = self.progress_at = self.last_tick = now
             self.last_progress = self.v = 0.
             self.last_odom = self.n.odom.latest
@@ -543,6 +574,20 @@ class Coordinator:
         kind = self.task.kind
         self.mode = kind if kind in (*TURN, 'VLC') else 'G3'
         self.stage_id = uuid4().hex
+        self.signal_at_line = self.signal_entry = False
+        self.signal_recheck_turn = False
+        self.lamp.select(self.stage_id, self.task.lane, now)
+        self.north_left = (NorthLeft(self.stage_id,now) if live_turns.LEFT3 and kind == 'V2L'
+                           and self.task.lane == 'x_n_e' and self.lamp.head == 'TL-N' else None)
+        if self.lamp.head and not (kind == 'straight' or kind in TURN):
+            raise ValueError('invalid signal approach')
+        self.light_bar = self.light_bars.get(self.lamp.head)
+        if self.lamp.head:
+            self.event('info', f'V2 {self.lamp.head} active for {self.task.lane} | green x3 required')
+        self.z25_frame = (self.z25_window[1] if self.z25_window and
+                          self.z25_window[0] == (self.index, kind, self.task.lane) else None)
+        self.z25_rejected = None
+        self.z25_hits = 0
         self.stage_start = self.progress_at = now
         self.last_progress = self.stage_d = self.d
         self.stage_yaw = self.n.odom.latest[2]
@@ -660,6 +705,9 @@ class Coordinator:
         self.event('stage',f'{kind} {self.task.lane}',stage_id=self.stage_id)
 
     def advance(self,s):
+        if self.lamp.head and not self.lamp.committed:
+            self.v = self.n.brain.v = 0.
+            return stationary('signal_need_entry', head=self.lamp.head)
         # A confirmed exit can carry the first few camera ticks on the SAME
         # straight. Never carry wheel commands or turn curvature into a new stage.
         old = self.rt
@@ -691,6 +739,7 @@ class Coordinator:
             return
         self.n.cmd.publish(Twist())
         self.n.pending = MissionCommand('cancel')
+        self.lamp.close()
         self.n.pending_goal_id = None
         self.n.last = None
         if lc._Listener._one:
@@ -1271,6 +1320,9 @@ class Coordinator:
     def c227w_retry(self, s, reason):
         """c2.27w: a vision/decision failure holds the robot and restarts the same
         stage. Safety faults and a junction turn already under way still end the run."""
+        if self.lamp.head and self.signal_at_line and not self.lamp.committed:
+            # A fresh stage would discard the stripe while waiting to cross.
+            return None
         if not RETRY or any(w in reason for w in _SAFETY):
             return None
         if (self.north is not None and self.task is not None and self.task.lane == 'x_n_e'
@@ -1335,7 +1387,11 @@ class Coordinator:
                 self.stage_yaw = yaw  # mid-bend restart keeps the turn measured so far
             return stationary('handoff')
         try:
+            stage = self.stage_id
+            self.signal_entry = False
             out = self.update(s)
+            if self.trip and self.lamp.head and self.stage_id == stage:
+                out = self.light_limit(s, out)
             if not all(math.isfinite(v) for v in (out.v,out.w)) or out.v < -1e-6:
                 raise ValueError('invalid drive output')
             if out.estop or out.state == 'turn_locked' or out.info.get('requires_new_goal'):
@@ -1391,8 +1447,24 @@ class Coordinator:
             self.last_odom = s.odom
         if self.d-self.last_progress>.012:
             self.progress_at, self.last_progress = s.t, self.d
-        if (s.t-self.started > 265. and not RETRY) or s.t-self.progress_at>30.:
+        if (s.t-self.started-self.lamp.trip_wait > 265. and not RETRY) or s.t-self.progress_at>30.:
             raise ValueError('mission timeout or no progress')
+        self.lamp.sample(s.t)
+        # Survey only. The junction, approach and stop gates remain untouched
+        # even when a whole turn can be validated during a red light.
+        if self.north_left and not self.lamp.committed:
+            brain = self.n.brain
+            brain.north_left = self.north_left
+            if brain.held or getattr(brain,'fm_retry',None) is not None or live_turns._LEFT_STOP.locked:
+                self.north_left.invalidate('hold, stop retry or interlock')
+            else:
+                j = brain.junction
+                self.north_left.observe(self.packet,s.odom,j.lines.line,
+                                        j.config.gap_m+brain.config.limits.half_length,live_turns.HALF_W)
+        # Once physically at the stripe, no new line estimate, turn-guide retry
+        # or legacy stop timer may creep forward on an unconfirmed signal.
+        if self.lamp.head and not self.lamp.committed and self.signal_at_line and not self.lamp.green:
+            return self.light_stop(s.t)
         self.had_signal |= s.t-s.heads_t <= STALE_S
         # Observations from a previous action cannot start this one.
         if s.lane_t < self.stage_start:
@@ -1412,6 +1484,93 @@ class Coordinator:
         if self.mode != 'G3':
             return self.special(s)
         return self.follow(s,dt,final)
+
+    def light_stop(self, now):
+        self.signal_at_line = True
+        self.v = self.n.brain.v = 0.
+        if self.task.kind in TURN and self.n.brain.junction.passed:
+            # A green was lost while a path was still pending. The next
+            # permission must use a new set of observations at this stop.
+            self.signal_recheck_turn = True
+        lamp = self.lamp
+        if lamp.wait_started is None:
+            self.event('info', f'V2 {lamp.head} holding at line | {lamp.color} {lamp.reason}')
+        waiting = self.odom_speed <= .013
+        if waiting:
+            self.progress_at = now
+        lamp.credit(now, waiting)
+        return stationary('signal_wait', head=lamp.head, color=lamp.color, why=lamp.reason)
+
+    def light_limit(self, s, out):
+        """An unverified signal cannot release a confirmed approach."""
+        lamp = self.lamp
+        if (lamp.committed or out.estop or out.info.get('requires_new_goal')
+                or out.state in ('paused','waiting_camera','turn_locked','signal_wait')):
+            return out
+        turn = self.task.kind in TURN
+        j = self.n.brain.junction if turn else None
+        stripe = j.lines.line if turn else self.mark.line
+        if turn and j.passed:
+            # begin() may precede a usable path by several camera frames.
+            self.signal_entry = self.signal_at_line = True
+        if self.signal_at_line and not lamp.green:
+            return self.light_stop(s.t)
+        if stripe is None:
+            room = (-math.inf if self.light_bar is None else
+                    apply(inverse(s.odom), self.light_bar)[0] - .103)
+            cap = min(.036, stop_cap(self.lim,room))
+            if self.signal_entry or cap <= 0:
+                self.v = self.n.brain.v = 0.
+                return stationary('signal_need_line', head=lamp.head)
+        else:
+            gap = j.config.gap_m+self.n.brain.config.limits.half_length if turn else .103
+            room = apply(inverse(s.odom), stripe)[0]-gap
+            if room <= (.004 if turn else .007):
+                self.signal_at_line = True
+                if not lamp.green:
+                    return self.light_stop(s.t)
+                if not self.signal_entry:
+                    self.v = self.n.brain.v = 0.
+                    return stationary('signal_need_path', head=lamp.head)
+            cap = math.inf if lamp.green else stop_cap(self.lim,room)
+        lamp.credit(s.t,False, stationary=(self.signal_at_line and stripe is not None
+                                          and self.odom_speed <= .013 and out.v == 0 and out.w == 0))
+        if out.v > 0 and out.v > cap:
+            self.v = self.n.brain.v = cap
+            return replace(out, v=cap, w=out.w*cap/out.v)
+        return out
+
+    def verify_departure(self, out, old_odom):
+        """Last check at the first forward command, after speed/health limits."""
+        lamp = self.lamp
+        if not self.trip or not lamp.head or lamp.committed or not self.signal_entry:
+            return out
+        if old_odom or out.estop:
+            return out
+        if out.v <= 0:
+            # In-place steering is not a confirmed crossing either.
+            if out.w:
+                self.v = self.n.brain.v = 0.
+                return stationary('signal_need_path', head=lamp.head)
+            return out
+        now = self.n.now()
+        lamp.sample(now)
+        if not lamp.green:
+            return self.light_stop(now)
+        support = out.info.get('measured_support') or {}
+        if self.north_left and support.get('source') == 'z26_north_rechecked':
+            # A blocked command can remain pending across several images.
+            # A later image must earn a new join before the first wheel command.
+            if (not self.north_left.fresh(time.time_ns())
+                    or support.get('observation_seq') != self.north_left.token[0]):
+                self.v = self.n.brain.v = 0.
+                self.signal_recheck_turn = True
+                return stationary('signal_need_path', head=lamp.head)
+        if self.task.kind == 'straight':
+            self.released = self.d
+        lamp.enter()
+        self.event('info', f'V2 {lamp.head} GREEN x3 | {self.task.lane} entry', lamp=lamp.info(), stage_id=self.stage_id)
+        return out
 
     def station_arrival(self,s,final):
         """The frozen endpoint and camera can STOP, never turn or skip an action."""
@@ -1528,7 +1687,7 @@ class Coordinator:
     def special(self,s):
         task, brain = self.task, self.n.brain
         turn = self.mode in TURN
-        if s.t-self.stage_start>TURN_LIMIT_S:
+        if s.t-self.stage_start-self.lamp.stage_wait>TURN_LIMIT_S:
             raise ValueError('stage timeout')
         if turn:
             key = 'left_goal_id' if self.mode=='V2L' else 'right_goal'
@@ -1536,7 +1695,19 @@ class Coordinator:
                 if s.t-self.stage_start>6.0:  # lc2.25 H (was 2.5)
                     raise ValueError('no matching junction camera stream')
                 return stationary('waiting_camera')
-            if SIGNAL_ON and self.had_signal and not brain.junction.passed:
+            if self.lamp.head and not self.lamp.committed:
+                brain.junction.config.gate = 'signal'
+                brain.junction.config.head = self.lamp.head
+                if brain.junction.passed and not self.lamp.green:
+                    return self.light_stop(s.t)
+                if self.signal_recheck_turn and self.lamp.green:
+                    if brain.junction.lines.line is None or self.odom_speed > .013:
+                        return stationary('signal_need_line', head=self.lamp.head)
+                    brain.junction.begin(s.odom)
+                    self.signal_recheck_turn = False
+                s = replace(s, heads={self.lamp.head:'GREEN' if self.lamp.green else 'RED'},
+                            heads_t=s.t)
+            elif SIGNAL_ON and self.had_signal and not brain.junction.passed:
                 brain.junction.config.gate = 'signal'
                 if s.t-s.heads_t > STALE_S:
                     raise ValueError('signal stream stale')
@@ -1787,6 +1958,17 @@ class Coordinator:
                 return self.release_without_line(s, 'line not confirmed by camera')
             return .036
         room = apply(inverse(s.odom),self.mark.line)[0] - .103
+        if self.lamp.head:
+            if room < -.020:
+                return self.release_without_line(s, 'late stop stripe')
+            if room > .007:
+                return .04 if self.lamp.green else stop_cap(self.lim,room)
+            self.signal_at_line = True
+            if (not self.lamp.green or self.hold is None or
+                    any(.07<x<.26 and abs(y)<.13 for x,y in s.scan)):
+                return 0.
+            self.signal_entry = True
+            return .04
         if room < -.020:
             return self.release_without_line(s, 'already past the line')
         if room > .007:
@@ -1812,6 +1994,12 @@ class Coordinator:
 
     def release_without_line(self, s, why):
         """lc2.13: no usable line. Stop here; go only when LiDAR is clear and the signal allows."""
+        # A lost bar or a timeout never supplies a green at an installed light.
+        if self.lamp.head:
+            if getattr(self, 'noline_note', None) != self.stage_id:
+                self.noline_note = self.stage_id
+                self.event('info', f'V2 {self.lamp.head} missing stripe: {why}')
+            return 0.
         busy = any(.05<x<.40 and abs(y)<.25 for x,y in s.scan)
         red = (SIGNAL_ON and self.task.kind=='straight' and self.had_signal and
                (s.t-s.heads_t>STALE_S or s.heads.get(self.signal())!=GREEN))
@@ -2361,12 +2549,13 @@ class Coordinator:
                          and s.lane_t>=self.stage_start and s.lane_t==driver.seen_t)
             else:
                 fresh = s.t-driver.seen_t <= .4
-            if self.released is not None and not getattr(self, 'cross_note', None) == self.stage_id:
+            crossing = self.released is not None or self.signal_entry
+            if crossing and not getattr(self, 'cross_note', None) == self.stage_id:
                 # Stop line passed: hold the heading taken at the stop line.
                 self.cross_note = self.stage_id
                 self.hold = (s.odom[0], s.odom[1], self.hold[2])  # lane heading seen before the line
                 self.event('info', 'straight: crossing on the lane heading held at the stop line')
-            if self.released is None and fresh and len(ahead) >= 4:
+            if not crossing and fresh and len(ahead) >= 4:
                 (x0, y0), (x1, y1) = ahead[0], ahead[-1]
                 hd = math.atan2(y1-y0, x1-x0)
                 bend = max(abs((y-y0)*math.cos(hd) - (x-x0)*math.sin(hd)) for x, y in ahead)
@@ -2379,7 +2568,7 @@ class Coordinator:
             if ROUTE02:
                 if self.hold is None:
                     return self.waiting(s,'need straight camera lane before crossing')
-                if self.released is None and self.d-getattr(self, 'hold_d', self.d) > .20:
+                if not crossing and self.d-getattr(self, 'hold_d', self.d) > .20:
                     return self.waiting(s,'recheck straight approach')
             hx, hy, hyaw = self.hold
             c, sn = math.cos(hyaw), math.sin(hyaw)
@@ -2489,6 +2678,17 @@ class Coordinator:
             held = self.merge_follow(s, dt)  # c2.27z13
             if held is not None:
                 return held
+        # Reject just the raw diagonal before it can enter LK's edge memory.
+        if (self.z25_frame is not None and not extra and not self.arc_ref
+                and not (self.rt and self.rt.arc) and s.edge is not None
+                and s.edge_t >= self.stage_start and 0 <= s.t-s.edge_t <= driver.choice.age_s
+                and (s.edge_t == self.z25_rejected or diagonal_edge(self.z25_frame, s.odom, s.edge))):
+            if s.edge_t != self.z25_rejected:
+                self.z25_hits += 1
+                self.z25_rejected = s.edge_t
+                if self.z25_hits == 1:
+                    self.event('info','z25 top straight: left diagonal edge excluded')
+            s = replace(s,edge=None,edge_t=-math.inf)
         out = driver.step(s)
         if out.estop:
             return out

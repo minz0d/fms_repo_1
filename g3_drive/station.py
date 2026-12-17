@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 
 ROOT = Path(__file__).resolve().parent
-BUILD = 'c2.27z20_codex'
+BUILD = 'c2.27z26_signal'
 GUARD = '/amode/guard_status'
 DRIVER = '/amode/g3_stations_ready'
 EVENT = '/amode/g3_event'
@@ -27,7 +27,7 @@ def read_message(msg):
 
 def wait_ready(node, publish, events, state, topic, armed, spin):
     deadline = time.monotonic() + 7
-    issue = '가드와 z20 주행기의 최신 상태 또는 '+topic+' 연결을 확인하지 못했습니다.'
+    issue = '가드와 z26 주행기의 최신 상태 또는 '+topic+' 연결을 확인하지 못했습니다.'
     while time.monotonic() < deadline:
         spin(node, timeout_sec=.05)
         now = time.monotonic()
@@ -39,7 +39,7 @@ def wait_ready(node, publish, events, state, topic, armed, spin):
         if type(stamp) not in (int, float) or not -.1 <= node.get_clock().now().nanoseconds * 1e-9 - stamp <= .65:
             continue
         if driver.get('build') != BUILD or driver.get('enabled') is not True or driver.get('idle') is not True:
-            raise SystemExit('z20 주행기가 대기 상태인지 확인하세요. 전송하지 않았습니다.')
+            raise SystemExit('z26 주행기가 대기 상태인지 확인하세요. 전송하지 않았습니다.')
         if g.get('armed') is not armed:
             raise SystemExit(f'가드에서 armed={str(armed).lower()} 확인 후 다시 실행하세요.')
         if driver.get('armed') is not armed:

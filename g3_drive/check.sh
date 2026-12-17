@@ -17,7 +17,10 @@ kit = Path(sys.argv[1])
 for path in kit.rglob('*.py'):
     compile(path.read_bytes(), str(path), 'exec')
 for name in ('run_drive.sh', 'run_monitor.sh', 'pinky_guard.sh', 'connect_pinky.sh', 'preflight.py',
-             'g3_control.py', 'right_turns_z15.py', 'west_approach_z16.py', 'left_final_map.py', 'g3_plan.py', 'run_drive_udp.sh', 'g3_check_tf_udp.py',
+             'signal_v2/__init__.py', 'signal_v2/gate.py', 'signal_v2/bus.py',
+             'signal_v2/worker.py', 'signal_v2/inference.py', 'signal_v2/fixture.py','signal_v2/recording.py',
+             'link_session.py','link_probe.py','link_report.py','run_diag.sh','north_left_z26.py',
+             'top_z25.py', 'g3_control.py', 'right_turns_z15.py', 'west_approach_z16.py', 'left_final_map.py', 'g3_plan.py', 'run_drive_udp.sh', 'g3_check_tf_udp.py',
              'left_z19.py', 'north_entry_z18.py', 'west_left_z18.py', 'east_merge_z18.py',
              'station.py', 'station.sh','station_routes.json','z20_routes_20261217.csv','station_z20.py','station_bar_z20.py',
              'station_report_z20.py','station_exit_z20.py','station_paint_z20.py','west_rows_z20.py','short_right_z20.py',
@@ -39,7 +42,7 @@ for key, site in table.items():
 tree = ast.parse((kit/'g3_control.py').read_text())
 coord = next(c for c in tree.body if isinstance(c,ast.ClassDef) and c.name=='Coordinator')
 guarded = {'switch','advance','finish','step','update','special','arrival','gate_cap','follow','checked',
-           'z15_prepare','z15_on_approach','z15_track','z15_arc','station_merge','station_arrival'}
+           'z15_prepare','z15_on_approach','z15_track','z15_arc','station_merge','station_arrival','light_limit','verify_departure','light_stop'}
 for method in coord.body:
     if isinstance(method,ast.FunctionDef) and method.name in guarded:
         for node in ast.walk(method):
@@ -58,6 +61,12 @@ if 'amode-g3' not in (kit / 'maps/amode_map/f17.py').read_text():
 for block in (kit / 'pinky_guard.sh').read_text().split("<<'PY'")[1:]:
     compile(block.split('\n', 1)[1].split('\nPY\n')[0], 'pinky_guard.sh', 'exec')
 for name, expected in {
+    'v2-best-epoch-010.pt': 'dc87376d773495a08f9607009ba5a84ef157e5a54e81cb6d3d932f229ec76949',
+    'signal_thresholds.json': '461461e634032b64b19786f5175045113b5c98e9cf11d610b1099b670956866c',
+}.items():
+    if sha256((kit/'signal_v2'/'assets'/name).read_bytes()).hexdigest() != expected:
+        raise SystemExit('V2 모델 또는 설정 파일이 다릅니다. '+name)
+for name, expected in {
     'slam_reference/map_clean.pgm': '83527764118ee03e4d1b3ea86c8ac91c7f4f1952ad9cdb540cb9036a800159b2',
     'slam_reference/map_clean.yaml': '6e5638477ae7523ce348786886c40a5b33d89c144d11189ba5371c7816db8186',
     'print_board.yaml': 'ec9066b406b4b4d2f3e284d1922bf2b50ba9e3760a7b0f37d185258086ecfeeb',
@@ -65,5 +74,5 @@ for name, expected in {
 }.items():
     if sha256((kit / 'overlay' / name).read_bytes()).hexdigest() != expected:
         raise SystemExit(f'G3 지도 또는 도면 등록 정보가 다릅니다. {name}')
-print('G3 소스 버전, 지도, Python 및 Bash 구문 확인 완료.')
+print('G3 z26_signal 소스 버전, 지도, Python 및 Bash 구문 확인 완료.')
 PY

@@ -651,6 +651,9 @@ class _CameraSide:
             shapes = self.finder.dash_shapes
             if left_goal and left_goal == getattr(self, 'sw_id', None):
                 shapes = sw_dashes(img, self.ground)
+                if pose_fresh and capture is not None and ns >= start_ns:
+                    out['north_capture_ns'] = ns
+                    out['north_epoch'] = epoch
             if left_goal:
                 shapes, out['zebra_xy'] = split_zebra(self.finder, shapes)
             inner = self.inner_tracker.observe(shapes, pose, seq, frame_time_ns,
@@ -1303,40 +1306,53 @@ def _left2_fit(inner, tangents, entry_yaw, half_width):
     return fit, [(x0, y0), mid, (x1, y1)]
 
 
-def _left3_fit(inner, tangents, entry_yaw, half_width):
-    """c2.27v: exactly three current inner marks. Accept only a circle that the
-    same camera rows repeat over three fresh frames (this run, <=1 s)."""
+def _left3_geometry(inner, tangents, entry_yaw, half_width):
+    """Geometry alone. A three-mark circle still needs independent frames."""
     from left_paint import LeftPaint, _circle, _angle
     pts = [(float(x), float(y)) for x, y in inner]
     gaps = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
-    if any(not .030 <= d <= .175 for d in gaps) or math.dist(pts[0], pts[-1]) < .09:
-        return None
+    if any(not .030 <= d <= .175 for d in gaps):
+        return None, 'mark spacing outside 30-175 mm'
+    if math.dist(pts[0], pts[-1]) < .09:
+        return None, 'chord below 90 mm'
     fit = _circle(pts)
     if fit is None:
-        return None
+        return None, 'degenerate circle'
     center, inner_r = fit
     radius = inner_r + half_width
     if not .20 <= radius <= .32:
-        return None
+        return None, 'radius outside 200-320 mm'
     angles = [_angle(math.atan2(x-center[0], center[1]-y) - entry_yaw) for x, y in pts]
     if (angles[0] < math.radians(-18) or angles[-1] > math.radians(100)
             or angles[-1]-angles[0] < math.radians(15)
             or any(not 0 < b-a <= math.radians(54) for a, b in zip(angles, angles[1:]))):
-        return None
+        return None, 'invalid left sweep or order'
     for (u, v), a in zip(tangents, angles):
         if abs(_angle(math.atan2(v, u) - entry_yaw - a)) > math.radians(18):
-            return None
+            return None, 'tangent differs by more than 18 degrees'
+    return LeftPaint(center, radius, entry_yaw+angles[0], entry_yaw+angles[-1],
+                     0., entry_yaw, (0, 1, 2)), 'valid geometry'
+
+
+def _left3_fit(inner, tangents, entry_yaw, half_width, history=None):
+    """c2.27v: exactly three current inner marks. Accept only a circle that the
+    same camera rows repeat over three fresh frames (this run, <=1 s)."""
+    fit, _ = _left3_geometry(inner, tangents, entry_yaw, half_width)
+    if fit is None:
+        return None
+    center, radius = fit.center, fit.radius
+    if history is None:
+        history = _LEFT3_HIST
     now = time.monotonic()
-    _LEFT3_HIST.append((now, entry_yaw, center, radius))
-    same = [h for h in _LEFT3_HIST if now-h[0] <= 1.0 and abs(h[1]-entry_yaw) < 1e-6
+    history.append((now, entry_yaw, center, radius))
+    same = [h for h in history if now-h[0] <= 1.0 and abs(h[1]-entry_yaw) < 1e-6
             and math.dist(h[2], center) <= .02 and abs(h[3]-radius) <= .02]
     if len(same) < (1 if (BLIND and _LEFT_RELAX[0]) else 3):
         return None
-    return LeftPaint(center, radius, entry_yaw+angles[0], entry_yaw+angles[-1],
-                     0., entry_yaw, (0, 1, 2))
+    return fit
 
 
-def _measured_left_route(pose, entry_yaw, guide, prior, half_width, west=None):
+def _measured_left_route(pose, entry_yaw, guide, prior, half_width, west=None, history=None):
     """Fit only the current confirmed inner row, before any centre interpolation.
 
     Return the validated join and its separate finite prediction. An old support
@@ -1355,7 +1371,7 @@ def _measured_left_route(pose, entry_yaw, guide, prior, half_width, west=None):
         _log(f'c2.27x left: 2 inner marks + dash direction, r={fit.radius:.3f} m')
     short_west = False
     if fit is None and LEFT3 and len(inner) == 3:
-        fit = _left3_fit(inner, tangents, entry_yaw, half_width)
+        fit = _left3_fit(inner, tangents, entry_yaw, half_width, history)
         if west is not None and prior is None and (
                 fit is None or fit.start_yaw < entry_yaw-math.radians(4)
                 or fit.end_yaw > entry_yaw+math.pi/2):
@@ -1369,6 +1385,11 @@ def _measured_left_route(pose, entry_yaw, guide, prior, half_width, west=None):
             _log(f'c2.27v left: 3 inner marks repeated over 3 frames, r={fit.radius:.3f} m')
     if fit is None:
         return None, 'waiting for a stable bend from current inner marks'
+    return _left_route_from_fit(pose, entry_yaw, inner, fit, prior, half_width, short_west)
+
+
+def _left_route_from_fit(pose, entry_yaw, inner, fit, prior, half_width, short_west=False):
+    """Use the same forward knots, entry join and finite tail for every proposal."""
     target = entry_yaw + math.pi/2
     knots = []
     for i in fit.indices:
@@ -1412,6 +1433,8 @@ class _LeftCrossing:
         from left_final_map import LeftRadiusEvidence
 
         self.radius_evidence = LeftRadiusEvidence()
+        self.north_left = None
+        self.north_history = deque(maxlen=6)
         self.guard = guard
         self.entry = tuple(odom)
         self.last_xy = tuple(odom[:2])
@@ -1700,6 +1723,7 @@ class _LeftCrossing:
                     final_map = getattr(self, 'final_map_left', False)
                     ext = g.get('measured_support') or {}
                     used = False
+                    rechecked = False
                     if final_map:
                         solution, reason = None, 'mismatched inner camera frame'
                         if (seq == g.get('seq') and m['frame_time_ns'] == g.get('frame_time_ns')
@@ -1708,7 +1732,21 @@ class _LeftCrossing:
                             retry = (west is not None and not self.have_route and tight_obs
                                      and self.wait_at_entry is not None and s.t-self.wait_at_entry >= .45)
                             solution, reason = _measured_left_route(
-                                s.odom, self.entry[2], g, previous, HALF_W, west if retry else None)
+                                s.odom, self.entry[2], g, previous, HALF_W, west if retry else None,
+                                self.north_history if self.north_left else None)
+                            north = self.north_left
+                            if (north and not self.have_route and solution is None and len(samples) == 3
+                                    and tight_obs and self.guard.bad_since is None and not self.reacq.active
+                                    and _LEFT_STOP.odom_speed <= .013 and j.passed and goal == north.stage
+                                    and j.config.gate == 'signal' and j.config.head == 'TL-N'
+                                    and 0 <= s.t-s.heads_t <= .40 and s.heads.get('TL-N') == 'GREEN'):
+                                solution, reason = north.proposal(
+                                    m,s.odom,self.entry[2],j.lines.line,j.config.gap_m+lim.half_length,HALF_W)
+                                rechecked = solution is not None
+                                if rechecked:
+                                    reason = 'north: fresh row confirmed on green'
+                                elif not north.ready:
+                                    reason = 'north: '+str(north.info.get('reason') or reason)
                         if solution:
                             pts, pts_ext, fit, added, end_yaw = solution
                             # The two-mark fitter inserts a midpoint for interpolation only.
@@ -1743,6 +1781,11 @@ class _LeftCrossing:
                                                      inner_odom=[g['inner_odom'][i] for i in indices],
                                                      rms_mm=round(1000*fit.rms, 2),
                                                      exit_xy_odom=fit.exit_xy)
+                            if rechecked:
+                                self.support_meta.update(source='z26_north_rechecked',
+                                    capture_ns=north.ready.capture,
+                                    reference_ns=north.ready.reference_ns,
+                                    matched_frames=len(north.matches))
                         if k_used is not None:
                             if self.r5_k is None:
                                 _log(f'r5 left: measured centre {len(pts)} pts, predicted on r '
@@ -2007,6 +2050,11 @@ def install_brain_side() -> None:
         return None
 
     def go(self, s, room_m, v, lim):
+        # A guide or GateRule commitment from a previous tick is not a lamp.
+        # Recheck on the very same update that calls begin().
+        if self.config.gate == 'signal' and self.config.head == 'TL-N' and not self.passed:
+            return bool(self.config.turn and self.lines.line is not None and
+                        0. <= s.t-s.heads_t <= .40 and s.heads.get('TL-N') == 'GREEN')
         approach = runs.get(id(self), {})
         if approach.get('left_approach') and room_m > .004:
             # LaneKeeper declares the stripe stop at 4 mm. A dash recheck
@@ -2323,6 +2371,7 @@ def install_brain_side() -> None:
         if driver.junction.config.turn == 'left' and driver.junction.path is not None:
             context = runs.get(id(driver.junction), {})
             if 'r2' in context:
+                context['r2'].north_left = getattr(driver,'north_left',None)
                 if not context.get('reset_exit_selector'):
                     driver.choice.reset()
                     context['reset_exit_selector'] = True

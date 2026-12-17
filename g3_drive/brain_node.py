@@ -220,9 +220,10 @@ class BrainNode(Node):
         sense = Sense(t, odom, lane, lane_t, [] if NOLIDAR else self.scan, self.heads, self.heads_t,
                       stop=self.stop, stop_t=self.stop_t, edge=self.edge,
                       edge_t=self.edge_t)  # fmt: skip
-        out = self.last = self.g3.step(sense)
+        out = self.g3.step(sense)
+        out = self.last = self.g3.verify_departure(out, old)
         if getattr(self.brain, 'final_map_left', False):
-            if not old and out.state == 'line' and not out.estop and out.v == out.w == 0.:
+            if not old and out.state in ('line','signal_wait') and not out.estop and out.v == out.w == 0.:
                 self.left_stop.capture(self.brain, t)
             if self.brain.junction.passed and (out.v or out.w):
                 self.left_stop.depart()

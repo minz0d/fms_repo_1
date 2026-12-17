@@ -17,6 +17,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
+from signal_v2.recording import LampFrames, compose
 
 try:
     import cv2
@@ -56,11 +57,12 @@ class Recording:
         print('기록 시작', self.log.name)
 
     def write(self, row, msg):
+        jpeg = row.pop("_matched_jpeg", None)
         if msg is not None:
             if self.video_failed:
                 return
             try:
-                self.frame(row, msg)
+                self.frame(row, msg, jpeg)
             except Exception as exc:
                 self.video_failed = True
                 row['video_error'] = str(exc)
@@ -70,7 +72,7 @@ class Recording:
             self.log.flush()
             self.flush_at = row['elapsed_s'] + 1.
 
-    def frame(self, row, msg):
+    def frame(self, row, msg, jpeg):
         data = np.frombuffer(msg.data, dtype=np.uint8)
         if isinstance(msg, CompressedImage):
             image = cv2.imdecode(data, cv2.IMREAD_COLOR)
@@ -89,12 +91,18 @@ class Recording:
         image = cv2.resize(image, (640, 480))
         if self.video is None:
             self.video = cv2.VideoWriter(str(self.path), cv2.VideoWriter_fourcc(*'mp4v'),
-                                         FPS, (640, 480))
+                                         FPS, (1024, 480))
             if not self.video.isOpened():
                 raise RuntimeError('mp4v encoder unavailable')
         label = f"{row['elapsed_s']:.2f}s {row['mode']} {row['state']}"
         for c, thickness in ((0, 3), (255, 1)):
             cv2.putText(image, label, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, .5, (c,c,c), thickness)
+        try:
+            image = compose(cv2, np, image, row, jpeg)
+        except Exception as error:
+            # The extra display must never end an existing drive recording.
+            row['panel_error'] = type(error).__name__
+            image = cv2.copyMakeBorder(image, 0, 0, 0, 384, cv2.BORDER_CONSTANT)
         self.video.write(image)
         row['frame_index'] = self.frames
         self.frames += 1
@@ -121,10 +129,19 @@ class Monitor(Node):
         self.writer.start()
         self.create_subscription(String, '/amode/g3_event', self.event, 20)
         self.create_subscription(String, '/amode/drive_status', self.status, qos_profile_sensor_data)
+        self.lights = LampFrames()
+        self.create_timer(.015, self.poll_lamp)
         self.create_timer(.5, self.check)
-        print('G3 모니터 대기 중. 주행 시작 시에만 ~/amode_runs에 기록합니다.')
+        print('G3 z26 모니터 대기 중 | V2 BOX REC | 주행 시작 시 ~/amode_runs에 녹화합니다.')
         if cv2 is None:
             print('OpenCV를 찾지 못해 JSONL만 기록합니다.')
+
+    def poll_lamp(self):
+        if self.run_id is not None and self.lights.head:
+            try:
+                self.lights.poll()
+            except (OSError, TypeError, ValueError, RecursionError):
+                self.lights.sample = None
 
     def record(self):
         run = None
@@ -187,6 +204,7 @@ class Monitor(Node):
             self.save('end', reason=reason, queue_drops=self.dropped)
             self.run_id = None
             self.select(None)
+            self.lights.reset()
 
     def event(self, msg):
         item = read_json(msg)
@@ -204,6 +222,9 @@ class Monitor(Node):
             return
         if event in ('stage', 'start'):
             self.mode = item.get('mode', '')
+            words = str(item.get('message','')).split()
+            self.lights.reset(item.get('stage_id'), words[-1] if words and event == 'stage' else None)
+            self.poll_lamp()
             self.select(LANE if self.mode == 'VLC' else GUIDE + '/compressed')
         self.save('event', data=item)
         if event in ('arrived', 'abort'):
@@ -233,8 +254,11 @@ class Monitor(Node):
         self.last_image = now
         self.sample_at = now + 1/FPS
         stamp = msg.header.stamp
+        camera_ns = stamp.sec*1_000_000_000 + stamp.nanosec
+        self.poll_lamp()
+        light, jpeg = self.lights.snapshot(camera_ns)
         self.save('frame', msg, topic=topic, state=self.state,
-                  camera_ns=stamp.sec*1_000_000_000 + stamp.nanosec)
+                  camera_ns=camera_ns, lamp=light, _matched_jpeg=jpeg)
 
     def check(self):
         if self.run_id is None:

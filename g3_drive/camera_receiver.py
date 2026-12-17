@@ -22,6 +22,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
 from amode_drive.frames import Assembler, ClockWatch
+from signal_v2.bus import offer
 
 PARAMS = {
     'vehicle': 'pinky_1',
@@ -81,6 +82,7 @@ class CameraReceiver(Node):
             stamp = frame.capture_ns
         else:  # Sender's own capture-to-send delay plus the smallest network delay.
             stamp = time.time_ns() - (frame.send_ns - frame.capture_ns) - 3_000_000
+        offer(frame, stamp)
         msg = Image()
         msg.header.stamp = to_time(stamp)
         msg.header.frame_id = self.p['frame_id']

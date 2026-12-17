@@ -1,6 +1,6 @@
-# Pinky G3 팀원 실행 안내 · c2.27z20_codex
+# Pinky G3 팀원 실행 안내 · c2.27z26_signal
 
-`final_driving`의 실행 폴더는 [g3_drive](./)입니다. 2026년 12월 17일에 사용한 z20의 주행기, 가드, 지도, RViz 설정을 함께 사용하세요. 이전 버전에서 켜 둔 가드와 주행기는 주행 해제와 바퀴 정지를 확인한 뒤 종료하세요. 두 프로세스 모두 z20로 다시 시작해야 합니다.
+`final_driving`의 실행 폴더는 [g3_drive](./)입니다. 2026년 12월 17일에 사용한 z26의 주행기, 가드, 지도, RViz 설정을 함께 사용하세요. 이전 버전에서 켜 둔 가드와 주행기는 주행 해제와 바퀴 정지를 확인한 뒤 종료하세요. 두 프로세스 모두 z26으로 다시 시작해야 합니다.
 
 > **사람과 다른 로봇이 없는 통제된 모형 트랙 전용입니다.** 기본 설정에서 전방 장애물 자동 정지가 꺼져 있습니다. 라이다 상태 검사는 계속 동작합니다. 전원을 즉시 차단할 수 있게 준비하세요. 동일 네트워크에서 다른 로봇이 같은 ROS 도메인을 사용하면 구동을 허용하지 마세요.
 
@@ -15,14 +15,43 @@ git clone --single-branch --branch final_driving https://github.com/sesac-roboti
 cd ~/fms_repo_1/g3_drive
 ```
 
-아래 블록은 PC의 누락된 경로만 연결하고 원본 91개 파일과 주행 의존성을 검사합니다. ROS 노드나 모터를 시작하지 않습니다. 이미 있는 경로는 그대로 두므로 서로 다른 설치가 섞이지 않도록 출력된 경로를 확인하세요.
+## 신호등 모델과 PC 환경
+
+이미 설치한 팀원도 기존 주행기와 가드를 종료한 뒤 새로 받은 `g3_drive` 안에서 실행하세요. 같은 모델이 있으면 해시만 확인합니다. 다른 파일이 있으면 덮어쓰지 않습니다.
+
+```bash
+(
+  set -eu
+  model=signal_v2/assets/v2-best-epoch-010.pt
+  expected=dc87376d773495a08f9607009ba5a84ef157e5a54e81cb6d3d932f229ec76949
+  if [[ ! -e "$model" && ! -L "$model" ]]; then
+    tmp=$(mktemp "signal_v2/assets/v2.XXXXXXXX.part")
+    trap 'rm -f -- "$tmp"' EXIT
+    curl -fL --retry 2 -o "$tmp" https://github.com/sesac-robotics/fms_repo_1/releases/download/pinky-ai-interface-udp-v1.0.0/v2-best-epoch-010.pt
+    printf '%s  %s\n' "$expected" "$tmp" | sha256sum -c -
+    mv -n -- "$tmp" "$model"
+  fi
+  printf '%s  %s\n' "$expected" "$model" | sha256sum -c -
+)
+```
+
+[팀 릴리스](https://github.com/sesac-robotics/fms_repo_1/releases/tag/pinky-ai-interface-udp-v1.0.0)의 모델과 실행 당시 가중치의 SHA-256은 같습니다. 검사에 실패하면 파일을 확인한 뒤 진행하세요.
+
+신호등 인식에는 PC의 `~/Documents/yolo11/bin/python`을 사용합니다. 새 PC에서는 아래 명령으로 별도 환경을 만들 수 있습니다. 기존 환경을 사용한다면 건너뛰세요.
+
+```bash
+python3.12 -m venv ~/Documents/yolo11
+~/Documents/yolo11/bin/python -m pip install -r signal_v2/requirements.txt
+```
+
+아래 블록은 PC의 누락된 경로만 연결하고 배포 파일과 주행 의존성을 검사합니다. ROS 노드나 모터를 시작하지 않습니다. 이미 있는 경로는 그대로 두므로 서로 다른 설치가 섞이지 않도록 출력된 경로를 확인하세요.
 
 ```bash
 (
   set -e
   K=$(pwd -P)
-  test -f "$K/Z20_RUN.md"
-  sha256sum --quiet -c Z20_SOURCE.sha256
+  test -f "$K/signal_v2/worker.py"
+  sha256sum --quiet -c Z26_SOURCE.sha256
   B="$HOME/amode_pc/pinky_home/baseline_e086_20261208"
   D="$HOME/Documents/ChatGPT/amode/deliverables"
   mkdir -p "$B" "$D" "$HOME/calib"
@@ -38,7 +67,7 @@ cd ~/fms_repo_1/g3_drive
   link_missing "$K/runtime/amcl.yaml" "$B/nav2_e086_generated.yaml"
   link_missing "$K/runtime/auto_localization" "$B/auto_localization"
   link_missing "$K/runtime/calibration/pinky_de7b.yaml" "$HOME/calib/pinky_de7b.yaml"
-  link_missing "$K" "$D/g3_goal_20261215_c227z20_codex"
+  link_missing "$K" "$D/g3_goal_20261215_c227z26_signal"
   bash "$K/check.sh"
 )
 ```
@@ -54,7 +83,7 @@ cd ~/fms_repo_1/g3_drive
 
 1. Pinky에서 모터와 라이다 bringup을 시작하고 PC에서 `bash "$K/connect_pinky.sh" <로봇IP>`를 실행하세요. 새 가드의 `armed=false`와 카메라 전송을 확인하세요.
 2. PC의 별도 창에서 `bash "$K/run_localization.sh"`를 실행하고 지도 서버와 AMCL이 활성화되면 다른 창에서 `bash "$K/overlay/show_lanes.sh"`를 실행하세요.
-3. GitHub 사본은 이미 z20입니다. [Z20_RUN.md](Z20_RUN.md)의 로컬 설치 명령과 z19 복귀 절차는 건너뛰세요. 주행 해제 상태에서 각 PC 창의 K를 이 폴더로 설정하세요.
-4. 모니터와 주행기를 별도 창에서 실행하세요. 주행기는 이 폴더에서 `AMODE_G3_SIGNAL=1 AMODE_ZEBRA_MASK=1 bash "$K/run_drive_udp.sh"`로 실행합니다. `G3 READY | c2.27z20_codex | stations=True`를 확인하고 안내서 4단계부터 진행하세요.
+3. [z26 실행 안내](README.md)의 2단계부터 모니터, 초기 위치 추정, 주행기 순서로 진행하세요. `V2 BOX REC`와 `G3 READY | c2.27z26_signal`을 확인하세요. 다른 로봇용 사본은 모든 창에서 해당 사본의 경로를 사용하세요.
+4. [통신 진단과 rosbag](README.md)은 선택 사항입니다. 원본 진단기는 ROS 도메인 30을 사용합니다. 다른 도메인용 사본에는 별도 확인이 필요합니다.
 
-기록은 `~/amode_runs`에 저장됩니다. [정류장 안내](README.md)와 [단일 구간 경로표](z20_routes_20261217.csv)를 참고하세요. 실제 주행 성공 여부는 별도로 확인해야 합니다.
+[경로표](z20_routes_20261217.csv)는 계획 가능한 경로를 보여 줍니다. Z18과 Z20 문서는 과거 기록입니다. 주행 영상, 진단 로그, rosbag은 각 PC의 `~/amode_runs`에 보관합니다.
