@@ -2,11 +2,11 @@
 # PC 1. Start localization on the measured map, then the optional lane overlay.
 set -eo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source "$kit/runtime/pc_env.sh"
+source "$HOME/amode_pc/pc_env.sh"
 export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 map="$kit/overlay/slam_reference/map_clean.yaml"
 lanes="$kit/overlay/print_board.yaml"
-nav="$kit/runtime/amcl.yaml"
+nav="$AMODE_PH/baseline_e086_20261208/nav2_e086_generated.yaml"
 session=amode_pc
 for file in "$map" "$nav"; do
     [[ -r "$file" ]] || { echo "FAIL: missing $file" >&2; exit 1; }
@@ -38,7 +38,7 @@ run() {
     local window=$1
     shift
     tmux new-window -d -t "$session:" -n "$window" -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
-        bash -c 'source "$1" && shift && exec "$@"' bash "$kit/runtime/pc_env.sh" "$@"
+        bash -c 'source "$1" && shift && exec "$@"' bash "$AMODE_PC/pc_env.sh" "$@"
     tmux set-window-option -t "$session:$window" remain-on-exit on
 }
 run L1 ros2 run nav2_map_server map_server --ros-args --params-file "$nav" -p "yaml_filename:=$map"

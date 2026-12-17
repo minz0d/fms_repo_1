@@ -1,5 +1,9 @@
 # AMoDE · 자율주행 관제 시스템
 
+**final_driving · [G3 c2.27z17_codex](g3_drive/)** · [팀원 설치 및 실행 안내](g3_drive/TEAM_SETUP.md) · [주행 코스](g3_drive/Z17_RUN.md)
+
+전방 장애물 자동 정지가 꺼진 모형 트랙 전용 설정입니다. 가드와 주행기를 모두 z17로 실행하세요.
+
 이 저장소는 SW Architecture 개발용 도면을 기준으로 구성했습니다. 검증한 구성 요소를 `dev`에서 통합하고, 팀이 승인한 버전을 `main`에 반영합니다.
 재구성 전 실행 코드와 당시 문서는 [보존 태그](https://github.com/sesac-robotics/fms_repo_1/tree/archive/pre-reconstruction)에서 확인할 수 있습니다.
 

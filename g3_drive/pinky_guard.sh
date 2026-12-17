@@ -17,7 +17,7 @@ if pgrep -f '(^|/)python3([.][0-9]+)? .*amode_drive[.]ros[.](pinky_guard|camera_
 fi
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/amode-pinky-g3-$(id -u).lock"
 flock -n 9 || { echo 'G3 가드가 이미 실행 중입니다.' >&2; exit 1; }
-echo "G3 Pinky · ROS_DOMAIN_ID=30 · $host · scan_yaw=π · scan_x=-0.017 · armed=false"
+echo "G3 Pinky z17 · ROS_DOMAIN_ID=30 · $host · scan_yaw=π · scan_x=-0.017 · armed=false"
 children=()
 cleanup() {
     trap - EXIT
@@ -51,20 +51,56 @@ for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
     signal.signal(sig, stop)
 class G3Guard(PinkyGuard):
     scan_received = -float('inf')
+    scan_stamp = -float('inf')
+    scan_need = 0
+    scan_deadline = -float('inf')
 
-    def on_scan(self, msg):
-        if (msg.header.frame_id.strip('/') != 'rplidar_link'
-                or sum(msg.range_min < x < msg.range_max for x in msg.ranges) < 30):
-            self.scan_received = -float('inf')
-            return
-        super().on_scan(msg)
-        self.scan_received = time.monotonic()
-
-    def tick(self):
-        if self.armed and time.monotonic()-self.scan_received > .55:
+    def check_scan_timeout(self, now):
+        if self.armed and (now-self.scan_received > .55 or
+                           (self.scan_need and now >= self.scan_deadline)):
             self.armed = False
+            self.last_cmd = None
             self.out.publish(Twist())
             self.get_logger().warn('scan stale or invalid: disarmed')
+
+    def on_scan(self, msg):
+        now = time.monotonic()
+        self.check_scan_timeout(now)
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+        wrong_frame = msg.header.frame_id.strip('/') != 'rplidar_link'
+        valid = sum(msg.range_min < x < msg.range_max for x in msg.ranges)
+        if wrong_frame or valid < 30:
+            self.last_cmd = None
+            self.out.publish(Twist())
+            if not self.scan_need:
+                self.scan_deadline = now + .40
+                self.get_logger().warn(f'z17 scan hold: {valid}/{len(msg.ranges)}')
+            self.scan_need = 2
+            if wrong_frame:
+                self.armed = False
+                self.scan_received = -float('inf')
+                self.get_logger().warn('unexpected scan frame: disarmed')
+            elif stamp <= self.now()+.17:
+                self.scan_stamp = max(self.scan_stamp, stamp)
+            return
+        if stamp <= self.scan_stamp or not -.17 <= self.now()-stamp <= (.25 if self.scan_need else .55):
+            return
+        self.scan_stamp = stamp
+        if self.scan_need:
+            self.last_cmd = None
+            self.scan_need -= 1
+            if self.scan_need:
+                return
+            self.get_logger().info('z17 scan recovered, waiting for a new command')
+        super().on_scan(msg)
+        self.scan_received = now
+
+    def tick(self):
+        self.check_scan_timeout(time.monotonic())
+        if self.scan_need:
+            self.last_cmd = None
+            self.out.publish(Twist())
+            return
         super().tick()
 
 rclpy.init(signal_handler_options=SignalHandlerOptions.NO)

@@ -1188,7 +1188,7 @@ def _r5_extend_left(route, entry_yaw, *, final_map=False):
 
 LEFT3 = os.environ.get('AMODE_G3_LEFT3', '1') == '1'  # c2.27v
 _LEFT3_HIST = deque(maxlen=6)
-BLIND = os.environ.get('AMODE_G3_BLIND', '1') == '1'  # c2.27x
+BLIND = os.environ.get('AMODE_G3_BLINDPATH', '1') == '1'  # c2.27x (c2.27z5 rename)
 _LEFT_RELAX = [False]
 
 

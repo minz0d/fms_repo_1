@@ -2,10 +2,9 @@
 # PC 2, Pinky guard disarmed. Stop the previous PC 2 process before launching.
 set -euo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-team="$kit/runtime/basic_drive"
-baseline="$kit/runtime/turns_patch"
-calib="${AMODE_CALIB:?Set AMODE_CALIB to the absolute path of the camera calibration YAML}"
-[[ "$calib" = /* && -f "$calib" ]] || { echo "Invalid camera calibration file" >&2; exit 1; }
+team=$HOME/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive
+baseline=$HOME/amode_pc/turns_patch
+calib=$HOME/calib/pinky_de7b.yaml
 maps="$kit/maps"
 bash "$kit/check.sh"
 [[ -r "$calib" ]] || { echo "카메라 보정 파일을 확인하세요. $calib" >&2; exit 1; }
@@ -21,12 +20,12 @@ fi
 export ROS_DOMAIN_ID=30
 (
     set +u
-    source "$kit/runtime/pc_env.sh" || exit 1
+    source "$HOME/amode_pc/pc_env.sh" || exit 1
     [[ "$ROS_DOMAIN_ID" == 30 ]] || { echo 'PC의 ROS_DOMAIN_ID=30 설정을 확인하세요.' >&2; exit 1; }
     export FASTDDS_BUILTIN_TRANSPORTS=UDPv4 PYTHONNOUSERSITE=1
     timeout 16s python3 -BPu "$kit/preflight.py"
 ) || { echo '시작 전 확인 실패. G3 주행기를 시작하지 않았습니다.' >&2; exit 1; }
-echo 'G3 CAMERA FIRST | CLAUDE c2.27y (no LiDAR obstacle stop) + c2.27x (blind follow, V2L 2-3 marks) + c2.27w (retry, no vision abort) + c2.27v (V2L 3 marks) + c2.27u (route02 straight/merge = lc2.25) + c2.27l (lane change gap) + c2.27k (final straight keep) + c2.27 (left turn tail) + c2.26 (start align, arc memory 30s, dash reacquire, VLC odom done) + lc2.25 (camera turn exit, VLC retry) + lc2.24 (turn approach hold, turn guard rebase, curb-only links, wait 8 s) + lc2.23 (coast <0.7s) + lc2.22 (goal along lane) + lc2.21 (start-on-link skip, straight ref, gate log) + lc2.20 (arc memory by distance, lc2.18 waits) + lc2.19 (held line follows robot) + lc2.17 (stop line then straight on held heading) + lc2.16 (straight hold from stage start, zebra rows) + lc2.15 (map 2026-12-15) + lc2.14 (lane change ignores crossing guide arcs) + lc2.13c (round guide marks on links, guide by circle+tangent, zebra masked, no-line release) + lc2.12 (guide links, all bends, straight hold) + lc2.11c | T1 lane memory (2.0 s / 10 cm) + recent arc memory | PC 2에서 RViz 목표를 직접 받습니다.'
+echo "G3 CAMERA FIRST | c2.27z17_codex | empty track only | AMODE_G3_NOLIDAR=${AMODE_G3_NOLIDAR:-1} | z15=${AMODE_G3_Z15:-1} | z16=${AMODE_G3_Z16:-1}"
 exec docker run --rm -it --name amode-drive --network host --ipc=host \
   -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-30}" -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
   -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
@@ -53,8 +52,15 @@ exec docker run --rm -it --name amode-drive --network host --ipc=host \
   -e AMODE_G3_ROUTE02="${AMODE_G3_ROUTE02:-1}" \
   -e AMODE_G3_LEFT3="${AMODE_G3_LEFT3:-1}" \
   -e AMODE_G3_RETRY="${AMODE_G3_RETRY:-1}" \
-  -e AMODE_G3_BLIND="${AMODE_G3_BLIND:-1}" \
+  -e AMODE_G3_BLINDPATH="${AMODE_G3_BLINDPATH:-1}" \
+  -e AMODE_G3_NOSTOP="${AMODE_G3_NOSTOP:-1}" \
+  -e AMODE_G3_DASHFIRST="${AMODE_G3_DASHFIRST:-1}" \
+  -e AMODE_G3_GUIDEFIT="${AMODE_G3_GUIDEFIT:-1}" \
+  -e AMODE_G3_Z15="${AMODE_G3_Z15:-1}" \
+  -e AMODE_G3_Z16="${AMODE_G3_Z16:-1}" \
   -e AMODE_G3_NOLIDAR="${AMODE_G3_NOLIDAR:-1}" \
+  -e AMODE_G3_PARK="${AMODE_G3_PARK:-1}" \
+  -e AMODE_G3_BEND_SIDE="${AMODE_G3_BEND_SIDE:-1}" \
   -e AMODE_G3_VLC_ODOM_DONE="${AMODE_G3_VLC_ODOM_DONE:-1}" \
   -e AMODE_G3_VLC_RETRY="${AMODE_G3_VLC_RETRY:-1}" \
   -e AMODE_G3_TURN_REBASE="${AMODE_G3_TURN_REBASE:-1}" \

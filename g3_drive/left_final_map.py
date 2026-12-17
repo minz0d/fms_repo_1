@@ -125,6 +125,41 @@ def _watch_marks(driver, evidence, room, output):
     return 'slow' if evidence == 'left' else 'clear'
 
 
+def _west_approach(driver, s, listener, evidence, room, output):
+    """Bridge clipped left dashes only on the last measured straight to the west stop."""
+    goal = getattr(driver, 'final_map_left_goal_id', None)
+    line = driver.junction.lines.line
+    if (not goal or line is None or not .004 < room <= FINAL_ROOM_M
+            or output.info.get('left_alignment') != 'final straight'
+            or abs(output.info['align_error_deg']) > 6.
+            or abs(output.info['align_offset_m']) > .025
+            or driver.fm_guide_wait is not None):
+        return None
+    anchor = driver.fm_west_anchor
+    if evidence in ('left', 'visible'):
+        if anchor is None or driver.fm_last_marks_ns > anchor[3]:
+            driver.fm_west_anchor = (goal, tuple(line), s.odom[:2], driver.fm_last_marks_ns)
+        return None
+    packet = listener.inner_packet if listener else None
+    stamp = packet[1].get('frame_time_ns') if packet else None
+    if not (anchor and packet and driver.fm_watch_edge and anchor[0] == goal
+            and room <= .08 and math.dist(line, anchor[1]) <= .02
+            and packet[1].get('left_goal_id') == goal
+            and 0 <= time.monotonic() - packet[0] <= .30
+            and type(stamp) is int and stamp > anchor[3]
+            and 0 <= time.time_ns() - stamp <= 300_000_000):
+        return None
+    age = (time.time_ns() - anchor[3]) * 1e-9
+    moved = math.dist(s.odom[:2], anchor[2])
+    if not (0 <= age <= 4.0 and moved <= min(.08, driver.config.blind_m)):
+        return None
+    # Only limit an existing forward command. The crossing needs its own
+    # fresh observation, independent of this approach reference.
+    cmd = _approach_command(driver, output, evidence, room, True)
+    return replace(cmd, info={**cmd.info, 'left_approach': 'west measured straight',
+                              'west_marks_age_s': round(age, 3), 'west_gap_m': round(moved, 3)})
+
+
 def _approach_command(driver, output, evidence, room, slow):
     # Apply the envelope last, including on the edge -> vision handoff.
     # No reference or a timed-out reference must not expose raw steering.
@@ -322,6 +357,7 @@ def install_left(mod, keeper, side, runs):
         driver.fm_last_marks_seq = -1
         driver.fm_watch_edge = False
         driver.fm_guide_wait = None
+        driver.fm_west_anchor = None
         driver.fm_alignment = LeftAlignment() if name == 'V2L' else None
         driver.fm_retry = driver.fm_line_wait = driver.fm_start_t = None
         driver.fm_camera_ready = False
@@ -388,15 +424,39 @@ def install_left(mod, keeper, side, runs):
             room = (apply(inverse(s.odom), line)[0] - driver.config.limits.half_length
                     - driver.junction.config.gap_m)
         evidence = _left_guide_evidence(driver, listener)
+        aligned = None
+        west = getattr(driver, 'west_approach', None)
+        if getattr(driver, 'z15_west', False):
+            aligned = driver.fm_alignment.apply(driver, s, output, mod.HALF_W, room)
+            approach = _west_approach(driver, s, listener, evidence, room, aligned)
+            if approach is not None:
+                return approach
+            if west is not None:
+                approach = west.limit(driver, s, listener, evidence, room, aligned, mod.HALF_W, RECHECK_S)
+                if approach is not None:
+                    return approach
+                if west.gap and evidence in ('lost', 'unknown'):
+                    # A failed recheck cannot silently fall back to normal cruise.
+                    driver.fm_watch_edge = True
+        prior_wait = driver.fm_guide_wait
         action = _watch_marks(driver, evidence, room, output)
         if action == 'timeout':
             return reject(driver, 'left approach marks not reconfirmed before stop line')
         if action == 'wait':
             # Neither a genuine stripe stop nor a change to crossing vision.
+            if west is not None and west.gap and prior_wait is None:
+                west.recheck = driver.fm_guide_wait
+            details = {} if west is None else {
+                'z16_wait': west.reason, 'z16_support': west.support,
+                'z16_stop_confirmed': driver.junction.lines.line is not None,
+                'z16_move_m': round(math.dist(west.origin, s.odom[:2]), 4),
+                'z16_stop_samples': west.count,
+            }
             return replace(driver._idle('left_guide_wait'),
                            info={'src':'left_approach_wait', 'left_marks':evidence,
-                                 'why':'waiting for fresh left dashes before the line'})
-        aligned = driver.fm_alignment.apply(driver, s, output, mod.HALF_W, room)
+                                 'why':'waiting for fresh left dashes before the line', **details})
+        if aligned is None:
+            aligned = driver.fm_alignment.apply(driver, s, output, mod.HALF_W, room)
         return _approach_command(driver, aligned, evidence, room, action == 'slow')
 
     def cross(driver, s, dt):

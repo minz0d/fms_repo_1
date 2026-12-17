@@ -47,6 +47,8 @@ import amode_lane_change as lc
 from g3_plan import YIELDS, plan
 from amode_drive.linememory import LineMemory
 from camera_road import Connector, observed_exit
+from right_turns_z15 import BR, BL, EAST, MERGES, WEST, QUARTER, RightTurn, forward, turn_windows
+from west_approach_z16 import WestApproach
 
 
 def stationary(reason='idle', **info):
@@ -59,8 +61,20 @@ def as_msg(**fields):
 
 TURN = ('V2L', 'V2R')
 RETRY = os.environ.get('AMODE_G3_RETRY', '1') == '1'  # c2.27w
-BLIND = os.environ.get('AMODE_G3_BLIND', '1') == '1'  # c2.27x
+BLIND = os.environ.get('AMODE_G3_BLINDPATH', '1') == '1'  # c2.27x (c2.27z5 rename)
+NOSTOP = os.environ.get('AMODE_G3_NOSTOP', '1') == '1'  # c2.27z6
+DASHFIRST = os.environ.get('AMODE_G3_DASHFIRST', '1') == '1'  # c2.27z8
+GUIDEFIT = os.environ.get('AMODE_G3_GUIDEFIT', '1') == '1'  # c2.27z9
+MERGEARC = os.environ.get('AMODE_G3_MERGEARC', '1') == '1'  # c2.27z13
 NOLIDAR = os.environ.get('AMODE_G3_NOLIDAR', '1') == '1'  # c2.27y
+Z15 = os.environ.get('AMODE_G3_Z15', '1') == '1'
+Z16 = Z15 and os.environ.get('AMODE_G3_Z16', '1') == '1'
+PARK = os.environ.get('AMODE_G3_PARK', '1') == '1'  # c2.27z
+BEND_SIDE = os.environ.get('AMODE_G3_BEND_SIDE', '1') == '1'  # c2.27z (c2.33, bl_in only)
+# Depot bays (board m): centre, facing the aisle. f17_features D1-D4.
+BAYS = {'D1': (.5825, .5725, 0.), 'D2': (.9775, .5725, math.pi),
+        'D3': (.5825, .3825, 0.), 'D4': (.9775, .3825, math.pi)}
+AISLE_X = .78
 _SAFETY = ('guard', 'stale', 'odometry', 'odom', 'disarm', 'armed', 'cancel', 'new goal',
            'acknowledgement', 'invalid drive output', 'invalid planned side')
 TURN_LIMIT_S = 60.
@@ -79,6 +93,7 @@ class Instructions:
     goal: tuple     # final stopping target frozen in wheel odometry
     click: tuple
     ends_on_bend: bool
+    park: tuple = ()  # c2.27z: depot exit steps in wheel odometry, fixed at the click
 
 
 def instructions(trip, graph, odom_from_board, click):
@@ -129,6 +144,9 @@ class Coordinator:
         self.last_goal_stamp = -math.inf
         self.seen = {}
         self.stamp = {}
+        self.scan_need = 0
+        self.scan_deadline = -math.inf
+        self.scan_floor = -math.inf
         self.guard_doc = {}
         self.packet = {}
         self.guard_enabled_at = math.inf
@@ -139,7 +157,7 @@ class Coordinator:
         self.had_signal = False
         self.preview_check = None
         node.create_timer(.25, self.report_preview)
-        node.get_logger().info('G3 READY | PLAN ONCE | LK5 camera | /goal_pose | disarmed = preview only | armed = fresh goal')
+        node.get_logger().info(f'G3 READY | c2.27z17_codex | west left={Z16} | right turns={Z15} | NOLIDAR={NOLIDAR} | /goal_pose | disarmed = preview only | armed = fresh goal')
 
     def report_preview(self):
         """Report live evidence for an initial lane change. Never start a mission."""
@@ -180,7 +198,12 @@ class Coordinator:
     def status(self):
         if not self.trip:
             return {}
+        now = self.n.now()
         return dict(bend_check=self.bend_check, route_id=self.run_id, stage_id=self.stage_id, mode=self.mode,
+                    build='c2.27z17_codex', z15=Z15, z16=Z16, stage_lane=self.task.lane, no_lidar_obstacles=NOLIDAR,
+                    odom_age_s=round(now-self.seen.get('odom', now), 3),
+                    scan_age_s=round(now-self.seen.get('scan', now), 3),
+                    line_confirmed=self.mark.line is not None, released=self.released is not None,
                     action=self.task.kind, action_index=self.index, progress_m=round(self.d,3),
                     goal_odom=self.trip.goal, pose_odom=self.n.odom.latest,
                     goal_error_m=round(math.dist(self.n.odom.latest[:2],self.trip.goal[:2]),3))
@@ -230,14 +253,53 @@ class Coordinator:
                 self.finish('odometry discontinuity')
         return True
 
+    def scan_timeout(self):
+        # Check in both callbacks so a late scan can't revive an expired trip.
+        if self.trip and self.scan_need and (
+                time.monotonic() >= self.scan_deadline or
+                not 0 <= self.n.now()-self.seen.get('scan', -math.inf) <= .52):
+            self.finish('invalid scan: recovery timeout')
+
     def scan(self, msg):
-        if msg.header.frame_id.strip('/') != 'rplidar_link':
-            self.finish('unexpected scan frame')
+        self.scan_timeout()
+        stamp = stamp_s(msg.header.stamp)
+        wrong_frame = msg.header.frame_id.strip('/') != 'rplidar_link'
+        valid = sum(msg.range_min < r < msg.range_max for r in msg.ranges)
+        if wrong_frame or valid < 30:
+            first = not self.scan_need
+            if first:
+                self.scan_deadline = time.monotonic() + .40
+                self.scan_floor = self.stamp.get('scan', -math.inf)
+            self.scan_need = 2
+            if not wrong_frame and stamp <= self.n.now()+.17:
+                self.scan_floor = max(self.scan_floor, stamp)
+            if wrong_frame:
+                self.finish('unexpected scan frame')
+            elif self.trip:
+                self.n.cmd.publish(Twist())
+                self.v = 0.
+                if self.n.brain is not None:
+                    self.n.brain.v = 0.
+                if first:
+                    self.event('info', f'scan hold | valid={valid}/{len(msg.ranges)}')
+                self.scan_timeout()
             return False
-        if sum(msg.range_min < r < msg.range_max for r in msg.ranges)<30:
-            self.finish('invalid scan')
+        if not self.scan_need:
+            return self.remember('scan', stamp, .55)
+        # Don't renew the last usable scan until two distinct fresh samples.
+        if stamp <= self.scan_floor or not -.17 <= self.n.now()-stamp <= .25:
             return False
-        return self.remember('scan', stamp_s(msg.header.stamp), .55)
+        self.scan_floor = stamp
+        if self.scan_need == 2:
+            self.scan_need = 1
+            return False
+        self.scan_timeout()
+        if not self.remember('scan', stamp, .25):
+            return False
+        self.scan_need = 0
+        if self.trip:
+            self.event('info', f'scan recovered | valid={valid}/{len(msg.ranges)}')
+        return True
 
     def camera(self, msg):
         return self.remember('camera', stamp_s(msg.header.stamp), .43)
@@ -273,6 +335,8 @@ class Coordinator:
             self.finish('guard disarmed or front blocked')
 
     def health(self, now, motion):
+        if self.scan_need:
+            return 'stale scan: waiting for two valid frames'
         limits = {'guard':1.2, 'odom':.30, 'scan':.52}
         if self.trip is None:
             limits['tf'] = .85
@@ -327,9 +391,14 @@ class Coordinator:
             start = compose(self.board_odom, self.n.odom.latest)
             click = pose_of(msg.pose)
             target = compose(BOARD, click)
+            park, bay = (), None
+            if PARK:
+                park, bay, start = self.c227z_depot(start)
             trip = plan(self.g, start, target, retry_left=bool(self.n.left_stop.proof))
             self.show(trip)
             label = ' -> '.join(f'{s.kind}/{s.lane}' for s in trip.sections)
+            if park:
+                label = f'park/{bay} exit -> ' + label
             text = (f'{trip.path.length:.2f} m | {label} | '
                     f'snap {100*math.dist(target[:2],trip.goal[:2]):.1f} cm')
             details = dict(start=start, goal=trip.goal, click=click,
@@ -349,7 +418,23 @@ class Coordinator:
                 self.align_yaw = compose(inverse(self.board_odom), trip.path.at(0.))[2]
             except Exception:
                 self.align_yaw = None
+            try:  # c2.27z13: board x axis in odometry, from this click's localization
+                self.axis_yaw = compose(inverse(self.board_odom), (0., 0., 0.))[2]
+            except Exception:
+                self.axis_yaw = None
+            try:  # c2.27z14: start of the bottom-left corner, frozen in odometry like the goal
+                self.bl_corner = compose(inverse(self.board_odom), (.58, .1375, 0.))[:2]
+            except Exception:
+                self.bl_corner = None
+            self.turn_windows = turn_windows(inverse(self.board_odom)) if Z15 else {}
+            self.z15_retry = self.z15_outlet = None
+            self.coast = self.best_path = self.keep = self.vlc_retry = None
+            self.retry_n = 0
             self.trip = instructions(trip,self.g,inverse(self.board_odom),target)
+            if park:
+                self.trip = replace(self.trip, actions=(Action('park', bay),)+self.trip.actions,
+                                    park=park)
+                self.park_i = 0
             self.board_odom = None
             self.seen.pop('tf', None)
             self.had_signal = self.n.heads_t > -math.inf
@@ -379,6 +464,20 @@ class Coordinator:
         self.stage_start = self.progress_at = now
         self.last_progress = self.stage_d = self.d
         self.stage_yaw = self.n.odom.latest[2]
+        # Never let a previous turn, goal or retry seed a new turn.
+        key = self.task.lane
+        prev = self.trip.actions[self.index-1].lane if self.index else None
+        self.rt = None
+        self.z15_join = None
+        self.z15_straight = Z15 and key == 'x_w_e' and prev == WEST
+        self.z15_bottom = Z15 and kind == 'finish' and prev == BR
+        if Z15 and kind in CURVE_KINDS and key in self.turn_windows and not (key == BL and prev in BAYS):
+            self.rt = RightTurn(key, self.turn_windows[key], self.stage_id, now)
+        elif self.z15_bottom:
+            self.rt = RightTurn('bottom', self.turn_windows[BL], self.stage_id, now)
+        if Z15 and (self.rt or self.z15_straight or prev in self.turn_windows):
+            self.best_path = self.keep = self.coast = None
+        self.z15_cap = math.inf
         self.v = 0.
         self.n.pending_goal_id = self.stage_id
         self.n.last = None
@@ -386,6 +485,22 @@ class Coordinator:
         self.arc_ref, self.dash_stamp = None, -math.inf
         self.arc_strong, self.pair_by = None, ''
         self.hold = None
+        self.west_approach = None
+        # Consume a measured outlet exactly once, before the V2L camera restarts.
+        # A retry, a different turn or a start on w_eb has no such handoff.
+        if (Z16 and kind == 'V2L' and prev == WEST and key == 'x_w_n'
+                and self.z15_outlet is not None):
+            token, end, stamp, distance = self.z15_outlet
+            self.z15_outlet = None
+            if token == self.index and 0 <= now-stamp < .35 and 0 <= self.d-distance < .01:
+                self.west_approach = WestApproach(self.stage_id, end, now, self.n.odom.latest)
+                self.west_noted = False
+        if self.z15_straight and self.z15_outlet:
+            token, end, stamp, distance = self.z15_outlet
+            if token == self.index and now-stamp < .35 and self.d-distance < .01:
+                self.hold, self.hold_d = end, distance
+                self.stage_yaw = end[2]
+            self.z15_outlet = None
         self.outer_t, self.outer_stamp, self.bend_check = -math.inf, -math.inf, ''
         self.link = Connector(self.stage_id, now)
         self.exit_count = 0
@@ -409,9 +524,30 @@ class Coordinator:
         self.event('stage',f'{kind} {self.task.lane}',stage_id=self.stage_id)
 
     def advance(self,s):
+        # A confirmed exit can carry the first few camera ticks on the SAME
+        # straight. Never carry wheel commands or turn curvature into a new stage.
+        old = self.rt
+        before = self.n.last
         self.event('info', f'{self.task.kind} confirmed by vision')
         self.index += 1
         self.switch(s.t)
+        if (old and self.rt and (old.key, self.rt.key) in
+                ((EAST, BR), (BR, BL), (BL, WEST), (BR, 'bottom'))
+                and before and before.v > 0 and before.route_odom
+                and before.source in ('stopline_arc', 'camera_arc_'+old.key)
+                and math.dist(s.odom[:2], self.trip.goal[:2]) > .12):
+            line = Polyline(before.route_odom)
+            at, side = line.project(s.odom[:2])
+            end = line.at(line.length)
+            if (.024 < line.length-at < .09 and abs(side) < .035
+                    and abs(wrap(end[2]-s.odom[2])) < .14
+                    and abs(wrap(end[2]-self.rt.ref[2])) < .15):
+                self.z15_join = (s.t, self.d, before.route_odom)
+                self.z15_dt = .05
+                self.v = min(.025, before.v)
+                cmd = self.z15_track(s, before.route_odom, 'camera_exit_join', .025)
+                if cmd is not None:
+                    return cmd
         return stationary('handoff')
 
     def finish(self, reason, arrived=False):
@@ -438,6 +574,9 @@ class Coordinator:
         """c2.27x: no camera path now. Keep driving on the last good camera path
         of this run (odometry frame), extended by its own end curvature."""
         b = getattr(self, 'best_path', None)
+        if self.rt and b and (s.t-b[2] > 3.0 or self.d-self.z15_best_d > .085
+                              or not forward(b[1], s.odom)):
+            return None
         kind = self.task.kind if self.task else ''
         if (not BLIND or b is None or b[0] is not self.trip
                 or kind not in (*CURVE_KINDS, 'finish', 'straight')
@@ -459,7 +598,9 @@ class Coordinator:
             k = wrap(tail.at(L)[2] - tail.at(L-.08)[2]) / .08
             k = max(-1/.20, min(1/.20, k))
         ext = list(tail.points)
-        for _ in range(30):
+        if self.rt and L < .075:
+            return None
+        for _ in range(0 if self.rt else 30):
             turned = wrap(s.odom[2] + h - self.stage_yaw)
             if abs(turned) >= math.pi/2:
                 k = 0.
@@ -467,7 +608,13 @@ class Coordinator:
             x, y = x + .02*math.cos(h), y + .02*math.sin(h)
             ext.append((x, y))
         path = Polyline(ext)
-        v, w = pursue(self.lim, path, .03)
+        lim = self.lim
+        if self.rt:
+            look = min(.12, L-.02)
+            lim = replace(lim, look_min=look, look_max=look)
+        v, w = pursue(lim, path, .03)
+        if self.rt and w > .14 and self.rt.key != 'bottom':
+            return None
         if getattr(self, 'blind_note', None) != self.stage_id:
             self.blind_note = self.stage_id
             self.event('info', f'c2.27x blind: {why} | following this run\'s last camera path ({b[3]}, {s.t-b[2]:.1f} s ago)')
@@ -480,17 +627,502 @@ class Coordinator:
             self.coasting = False
             self.wait_since = None
 
+    def c227z_depot(self, start):
+        """Called once at the click. A start in a depot bay facing the aisle becomes
+        an exit to the bottom lane by two arcs (no turn on the spot); the road plan
+        starts where the exit ends."""
+        bay = next((k for k, (x, y, yaw) in BAYS.items()
+                    if abs(start[0]-x) <= .11 and abs(start[1]-y) <= .10), None)
+        if bay is None:
+            return (), None, start
+        bx, by, byaw = BAYS[bay]
+        if abs(wrap(start[2]-byaw)) > math.radians(25):
+            raise ValueError(f'park {bay}: face the centre aisle (within 25 deg)')
+        sg = 1. if byaw == 0. else -1.  # +x for D1/D3, -x for D2/D4
+        xs, ys = start[:2]
+        lane_y = .138
+        r = .15 if ys > .48 else .12
+        r1 = min(r, sg*(AISLE_X-xs))
+        r2 = min(r, ys-r1-lane_y)
+        if r1 < .10 or r2 < .10:
+            raise ValueError(f'park {bay}: no room for the exit arcs (r1={r1:.3f}, r2={r2:.3f} m)')
+        x1 = AISLE_X - sg*r1
+        pts = [(xs, ys), (x1, ys)]
+        cy = ys - r1  # first arc: from facing the aisle to facing south
+        pts += [(x1 + sg*r1*math.cos(math.pi/2 - k*math.pi/24), cy + r1*math.sin(math.pi/2 - k*math.pi/24))
+                for k in range(1, 13)]
+        pts.append((AISLE_X, lane_y + r2))
+        cx2, cy2 = AISLE_X - r2, lane_y + r2  # second arc: right turn to face west
+        pts += [(cx2 + r2*math.cos(-k*math.pi/24), cy2 + r2*math.sin(-k*math.pi/24))
+                for k in range(1, 13)]
+        ex = AISLE_X - r2
+        pts += [(ex - .02*i, lane_y) for i in (1, 2)]
+        path = [p for i, p in enumerate(pts) if i == 0 or math.dist(p, pts[i-1]) > 1e-4]
+        odom = inverse(self.board_odom)
+        steps = (('path', tuple(apply(odom, p) for p in path)),)
+        road = (ex - .04, lane_y, math.pi)
+        self.event('info', f'park {bay}: two-arc exit (r1={r1:.2f} m, r2={r2:.2f} m), no turn on the spot')
+        return steps, bay, road
+
+    def c227z_park(self, s, dt):
+        """Depot exit on the odometry path fixed at the click (no lane paint there)."""
+        steps = self.trip.park
+        i = getattr(self, 'park_i', 0)
+        if i >= len(steps):
+            self.event('info', 'park: depot exit done, camera driving from the bottom lane')
+            self.index += 1
+            self.switch(s.t)
+            return stationary('handoff')
+        kind, arg = steps[i]
+        if kind == 'turn':
+            err = wrap(arg - s.odom[2])
+            if abs(err) < math.radians(3):
+                self.park_i = i+1
+                self.v = self.n.brain.v = 0.
+                return stationary('park_turned')
+            w = math.copysign(min(.6, max(.25, 1.5*abs(err))), err)
+            self.progress_at = s.t
+            return Command(0., w, 'park_turn', 'park', [], False,
+                           dict(src='park', park_step=i, yaw_err_deg=round(math.degrees(err), 1)))
+        local = Polyline(apply_all(inverse(s.odom), arg))
+        lo = getattr(self, 'park_at', (None, 0.))
+        lo = lo[1] if lo[0] == (id(self.trip), i) else 0.
+        at, off = local.project((0., 0.), max(0., lo-.05), lo+.25)  # c2.27z3: never jump back
+        self.park_at = ((id(self.trip), i), at)
+        remaining = local.length-at
+        if remaining < .008:
+            self.park_i = i+1
+            self.v = self.n.brain.v = 0.
+            return stationary('park_step')
+        if abs(off) > .05 and getattr(self, 'park_off_note', None) != (id(self.trip), i):
+            self.park_off_note = (id(self.trip), i)
+            self.event('info', f'park: {abs(off)*100:.1f} cm off the exit path, steering back')
+        local = Polyline(local.slice(max(0., at-.02), local.length, .01))  # c2.27z3
+        remaining = local.length-.02
+        v = min(.035, ramp(self.lim, self.v, .035, dt))
+        lim = replace(self.lim, look_min=min(self.lim.look_min, max(remaining, .02)),
+                      look_max=min(self.lim.look_max, max(remaining, .02)))
+        v, w = pursue(lim, local, v)
+        self.v = self.n.brain.v = v
+        return Command(v, w, 'park', 'park', list(arg), False,
+                       dict(src='park', park_step=i, remaining_m=round(remaining, 3)))
+
+    def bend_side(self, s, out, src, cap):
+        """c2.33: in a corner without a camera arc, keep the lane chosen at the corner start.
+        The divider dashes this camera sees decide the side; nothing from the map."""
+        f = self.packet.get('road') or {}
+        t = f.get('ns', 0)*1e-9
+        if (f.get('goal_id') != self.stage_id or t < self.stage_start or not 0 <= s.t-t < .3
+                or not out.route_odom or len(out.route_odom) < 3):
+            return out, src, cap
+        inv = inverse(s.odom)
+        path = [apply(inv, q) for q in out.route_odom]
+        def path_y(x):
+            near = [(abs(px-x), py) for px, py in path if -.05 < px < .50]
+            near.sort()
+            return near[0][1] if near and near[0][0] < .05 else None
+        votes = []
+        for a, b, dx, dy in f.get('dashes', ()):
+            if not (dx or dy):
+                continue
+            x, y = apply(inv, apply(f['pose'], (a, b)))
+            if .06 < x < .35:
+                py = path_y(x)
+                lane2 = self.lane2_now()
+                if py is not None and (0. if lane2 else .04) <= abs(y-py) < .17:
+                    votes.append(y-py)
+        side = getattr(self, 'bend_div', None)
+        if (side is None or side[0] != self.stage_id) and self.lane2_now():
+            # c2.27z4/z7: bl_in and left_in_* are lane 2, whose divider is on the left.
+            side = self.bend_div = (self.stage_id, 1)
+            self.event('info', f'{self.task.kind} {self.task.lane}: lane 2, divider dashes kept on the left at 9.75 cm')
+        if side is None or side[0] != self.stage_id:
+            if self.d - self.stage_d > .25 or len(votes) < 2:
+                return out, src, cap
+            if not (all(v > 0 for v in votes) or all(v < 0 for v in votes)):
+                return out, src, cap
+            sg = 1 if votes[0] > 0 else -1
+            prev = getattr(self, 'bend_div_c', None)
+            if prev and prev[0] == self.stage_id and prev[1] == sg and t > prev[2]:
+                self.bend_div = (self.stage_id, sg)
+                self.event('info', f'corner lane kept: divider dashes on the {"left" if sg > 0 else "right"}')
+            else:
+                self.bend_div_c = (self.stage_id, sg, t)
+            return out, src, cap
+        sg = side[1]
+        # c2.27z7: dashes on the wrong side OR closer than 5.5 cm to the path both mean the
+        # path is not centred in the kept lane. Move it so the median dash sits 9.75 cm on
+        # the kept side (old z4 sign moved it toward the dashes).
+        wrong = [v for v in votes if v*sg < .055]
+        if len(wrong) < 2 or len(wrong) <= len(votes)//2:
+            return out, src, cap
+        med = sorted(wrong)[len(wrong)//2]
+        k = med - sg*.0975
+        k = max(-.26, min(.26, k))
+        shifted = []
+        for i, (px, py) in enumerate(path):
+            qx, qy = path[min(i+1, len(path)-1)] if i+1 < len(path) else path[i]
+            ox, oy = path[i-1] if i > 0 else path[i]
+            hx, hy = (qx-ox, qy-oy) if (qx, qy) != (ox, oy) else (1., 0.)
+            n = math.hypot(hx, hy)
+            shifted.append((px - k*hy/n, py + k*hx/n))
+        v, w = pursue(self.lim, Polyline(shifted), min(out.v, .03))
+        if getattr(self, 'bend_side_note', None) != self.stage_id:
+            self.bend_side_note = self.stage_id
+            self.event('info', f'lane 2 keep: dashes {med*100:+.1f} cm from the path, path moved {abs(k)*100:.0f} cm right')
+        out = replace(out, v=v, w=w, route_odom=apply_all(s.odom, shifted))
+        return out, 'camera_bend_side', min(cap, .03)
+
+    def guide_follow(self, s, dt):
+        """c2.27z10: keep the first good guide arc of this stage in odometry and follow it
+        to its end; a new fit within 6 cm of it refreshes it."""
+        lock = getattr(self, 'gfit_lock', None)
+        fresh = self.guide_fit(s, dt, build_only=True)
+        if fresh is not None:
+            if lock is None or lock[0] != self.stage_id:
+                lock = self.gfit_lock = (self.stage_id, fresh)
+            else:
+                old = Polyline(apply_all(inverse(s.odom), lock[1]))
+                near = [abs(old.project(q)[1]) for q in apply_all(inverse(s.odom), fresh)[1:6]]
+                if near and max(near) < .06:
+                    lock = self.gfit_lock = (self.stage_id, fresh)
+        if lock is None or lock[0] != self.stage_id:
+            return None
+        local = Polyline(apply_all(inverse(s.odom), lock[1]))
+        at, off = local.project((0., 0.))
+        if local.length - at < .04:
+            turned = abs(wrap(s.odom[2] - self.stage_yaw))
+            if self.task.kind == 'enter' and math.radians(69) <= turned <= math.radians(112):
+                # c2.27z11: the held camera arc is driven and the turn is done: link complete.
+                self.event('info', f'c2.27z11 enter done: held guide arc driven, turned {math.degrees(turned):.0f} deg')
+                return self.advance(s)
+            return None  # arc driven; outlet check / camera lane take over
+        local = Polyline(local.slice(max(0., at-.02), local.length, .01))
+        v = min(.035, ramp(self.lim, self.v, .035, dt))
+        lim = replace(self.lim, look_min=min(self.lim.look_min, local.length-.02),
+                      look_max=min(self.lim.look_max, local.length-.02))
+        v, w = pursue(lim, local, v)
+        out = Command(v, w, 'guide_fit', 'camera_guide_fit', list(lock[1]), False,
+                      dict(src='camera_guide_fit', off_m=round(off, 3), left_m=round(local.length, 3)))
+        return self.checked(s, out, .035, dt, 'camera_guide_fit')
+
+    def merge_follow(self, s, dt):
+        """The camera-confirmed yield line (held in odometry) is
+        where the right-turn arc starts; the robot's own stopped position gives the lane
+        centre. Drive the lane-centre arc (r 0.2475, 90 deg) and a short straight once."""
+        arc = getattr(self, 'marc', None)
+        if arc is None or arc[0] != self.stage_id:
+            line = self.mark.line
+            if line is None:
+                return None
+            h = s.odom[2]
+            ax = getattr(self, 'axis_yaw', None)
+            if ax is not None:
+                snap = ax + round(wrap(h - ax)/(math.pi/2))*(math.pi/2)
+                if abs(wrap(snap - h)) <= math.radians(15):
+                    h = snap
+            ux, uy = math.cos(h), math.sin(h)
+            px, py = s.odom[:2]
+            along = (line[0]-px)*ux + (line[1]-py)*uy
+            if not -.05 <= along <= .30:
+                return None
+            sx, sy = px + along*ux, py + along*uy
+            r = .2475
+            cx, cy = sx + r*uy, sy - r*ux          # centre on the right
+            a0 = h + math.pi/2
+            pts = [(px, py)] if along > .02 else []
+            pts += [(cx + r*math.cos(a0 - math.radians(5)*k), cy + r*math.sin(a0 - math.radians(5)*k))
+                    for k in range(19)]
+            ex, ey = pts[-1]
+            e = h - math.pi/2
+            # Only 18.75 cm to the lower-right bend after the east merge.
+            # At the north merge a goal may follow immediately on top_in_c.
+            nxt = self.trip.actions[self.index + 1:self.index + 2]
+            short = self.rt and (self.rt.key != EAST or (nxt and nxt[0].lane == BR))
+            pts += [(ex + .03*i*math.cos(e), ey + .03*i*math.sin(e)) for i in range(1, 5 if short else 9)]
+            arc = self.marc = (self.stage_id, pts, h)
+            self.event('info', f'c2.27z13 merge: arc held from the camera yield line {along*100:.0f} cm ahead, '
+                               f'heading {math.degrees(wrap(h - s.odom[2])):+.0f} deg to the road axis')
+        _, pts, h = arc
+        local = Polyline(apply_all(inverse(s.odom), pts))
+        at, off = local.project((0., 0.))
+        if local.length - at < .04 or abs(off) > .12:
+            turned = abs(wrap(s.odom[2] - h))
+            if local.length - at < .04 and math.radians(69) <= turned <= math.radians(112):
+                self.event('info', f'c2.27z13 merge done: held arc driven, turned {math.degrees(turned):.0f} deg')
+                return self.advance(s)
+            return None
+        local = Polyline(local.slice(max(0., at-.02), local.length, .01))
+        v = min(.035, ramp(self.lim, self.v, .035, dt))
+        lim = replace(self.lim, look_min=min(self.lim.look_min, local.length-.02),
+                      look_max=min(self.lim.look_max, local.length-.02))
+        v, w = pursue(lim, local, v)
+        out = Command(v, w, 'merge_arc', 'stopline_arc', list(pts), False,
+                      dict(src='stopline_arc', off_m=round(off, 3), left_m=round(local.length, 3)))
+        return self.checked(s, out, .035, dt, 'stopline_arc')
+
+    def guide_fit(self, s, dt, build_only=False):
+        """c2.27z9: right-turn entry link. Fit a circle to >=3 guide dashes on the right in
+        the newest frame and drive the lane-centre arc (9.75 cm inside/outside that dash arc)."""
+        f = self.packet.get('road') or {}
+        t = f.get('ns', 0)*1e-9
+        west = self.rt and self.rt.key == WEST
+        if west and not self.rt.frame(f, s.t):
+            return None
+        if f.get('pose') is None or not 0 <= s.t-t < .4:
+            return None
+        inv = inverse(s.odom)
+        pts = []
+        for a, b, *_ in f.get('dashes', ()):
+            x, y = apply(inv, apply(f['pose'], (a, b)))
+            if .05 < x < .60 and -.45 < y < .05:  # c2.27z10: near marks only
+                if all(math.dist((x, y), q) >= .04 for q in pts):
+                    pts.append((x, y))
+        if len(pts) < 3:
+            return None
+        pts.sort(key=lambda q: math.hypot(*q))
+        pts = pts[:16]
+        best = None
+        n = len(pts)
+        for i in range(n):
+            for j in range(i+1, n):
+                for k in range(j+1, n):
+                    (x1, y1), (x2, y2), (x3, y3) = pts[i], pts[j], pts[k]
+                    d = 2*(x1*(y2-y3) + x2*(y3-y1) + x3*(y1-y2))
+                    if abs(d) < 1e-6:
+                        continue
+                    a1, a2, a3 = x1*x1+y1*y1, x2*x2+y2*y2, x3*x3+y3*y3
+                    cx = (a1*(y2-y3) + a2*(y3-y1) + a3*(y1-y2))/d
+                    cy = (a1*(x3-x2) + a2*(x1-x3) + a3*(x2-x1))/d
+                    r = math.hypot(x1-cx, y1-cy)
+                    if not (.10 <= r <= .42 and cy < -.05):
+                        continue
+                    inl = [q for q in pts if abs(math.dist(q, (cx, cy))-r) < .015]
+                    if len(inl) < 3:
+                        continue
+                    if max(math.dist(a, b) for a in inl for b in inl) < .15:
+                        continue  # c2.27z10: marks must span >= 15 cm
+                    rc_ = r + .0975 if r < .2475 else r - .0975
+                    if not (-.05 <= cx <= .45 and abs(cy + rc_) <= .08):
+                        continue  # c2.27z10: the lane-centre arc must start in this lane, ahead
+                    err = sum(abs(math.dist(q, (cx, cy))-r) for q in inl)/len(inl)
+                    key = (len(inl), -err)
+                    if best is None or key > best[0]:
+                        best = (key, cx, cy, r, len(inl))
+        if best is None:
+            return None
+        _, cx, cy, r, ninl = best
+        rc = r + .0975 if r < .2475 else r - .0975
+        rc = max(.21, min(.28, rc))  # c2.27z11: fitted radius came out 4-6 cm large
+        if not .15 <= rc <= .34:
+            return None
+        if west:
+            # Use the measured centre in odometry. A residual heading at the
+            # end of bl_in must not rotate the exit of this second right turn.
+            self.rt.west(s, f, self.d, apply(s.odom, (cx, cy)), rc)
+            return None
+        # Clockwise (right turn). phi: angle of a circle point seen from the centre.
+        target = wrap(self.stage_yaw - math.pi/2 - s.odom[2])   # robot-frame final heading
+        phi_end = target + math.pi/2
+        phi_r = math.atan2(-cy, -cx)
+        path = [(0., 0.)]
+        if cx > 0.:
+            phi0 = math.pi/2                                  # curve starts ahead: straight to it
+            path.append((cx, cy + rc))
+        else:
+            phi0 = min(math.pi/2, phi_r)
+        while phi_end > phi0:
+            phi_end -= 2*math.pi
+        while phi0 - phi_end > 2*math.pi:
+            phi_end += 2*math.pi
+        if phi0 - phi_end > math.radians(120):
+            return None
+        ph = phi0
+        while ph > phi_end:
+            ph -= math.radians(5)
+            path.append((cx + rc*math.cos(max(ph, phi_end)), cy + rc*math.sin(max(ph, phi_end))))
+        h = target
+        x, y = path[-1]
+        for i in range(1, 11):
+            path.append((x + .02*i*math.cos(h), y + .02*i*math.sin(h)))
+        clean = [path[0]]
+        for q in path[1:]:
+            if math.dist(q, clean[-1]) > .005:
+                clean.append(q)
+        if len(clean) < 3:
+            return None
+        if build_only:
+            if getattr(self, 'guidefit_note', None) != self.stage_id:
+                self.guidefit_note = self.stage_id
+                self.event('info', f'c2.27z10 enter: guide dashes fit r={r*100:.1f} cm ({ninl} marks), lane centre r={rc*100:.1f} cm, curve start {max(cx,0)*100:.0f} cm ahead, side {(cy+rc)*100:+.1f} cm; arc held to its end')
+            return apply_all(s.odom, clean)
+        v = min(.035, ramp(self.lim, self.v, .035, dt))
+        v, w = pursue(self.lim, Polyline(clean), v)
+        if getattr(self, 'guidefit_note', None) != self.stage_id:
+            self.guidefit_note = self.stage_id
+            self.event('info', f'c2.27z9 enter: guide dashes fit r={r*100:.1f} cm ({ninl} marks), lane centre r={rc*100:.1f} cm, curve start {max(cx,0)*100:.0f} cm ahead')
+        out = Command(v, w, 'guide_fit', 'camera_guide_fit', apply_all(s.odom, clean), False,
+                      dict(src='camera_guide_fit', fit_r=round(r, 3), lane_r=round(rc, 3),
+                           marks=ninl, start_ahead=round(cx, 3)))
+        return self.checked(s, out, .035, dt, 'camera_guide_fit')
+
+    def dash_path(self, s, sg, need=2):
+        """c2.27z8: path 9.75 cm beside the white dash line in the newest frame (robot frame)."""
+        f = self.packet.get('road') or {}
+        t = f.get('ns', 0)*1e-9
+        if not sg or f.get('pose') is None or not 0 <= s.t-t < .5:
+            return None, 0
+        if self.rt and self.rt.key == BL and not self.rt.frame(f, s.t):
+            return None, 0
+        inv = inverse(s.odom)
+        pts = []
+        for a, b, dx, dy in f.get('dashes', ()):
+            x, y = apply(inv, apply(f['pose'], (a, b)))
+            if .03 < x < .90 and abs(y) < .50:
+                if self.rt and self.rt.key == BL:
+                    u, v = apply(inverse(self.rt.ref), apply(f['pose'], (a,b)))
+                    if (u < -.055 or v < -.36
+                            or abs(math.hypot(u, v+.2475)-.345) > .067):
+                        continue
+                pts.append((x, y))
+        pts.sort()
+        if self.rt and self.rt.key == BL:
+            for i in range(1, len(pts)):
+                if math.dist(pts[i-1], pts[i]) > .19:
+                    pts = pts[:i]
+                    break
+        if len(pts) < need:
+            return None, len(pts)
+        path = [(0., 0.)]
+        for i, (x, y) in enumerate(pts):
+            qx, qy = pts[min(i+1, len(pts)-1)]
+            ox, oy = pts[max(i-1, 0)]
+            hx, hy = qx-ox, qy-oy
+            n = math.hypot(hx, hy) or 1.
+            px, py = x + sg*.0975*hy/n, y - sg*.0975*hx/n
+            if px > path[-1][0] + .01:
+                path.append((px, py))
+        return (path if len(path) >= 3 else None), len(pts)
+
+    def c227z_nostop(self, s, why):
+        """c2.27z6: no camera lane, no remembered path. Follow the white dash line in view
+        (lane 2 rule: dashes on the left, drive 9.75 cm to their right); if no dashes either,
+        creep on with the last steering. The robot never waits for the camera."""
+        if self.task is None or self.trip is None:
+            return None
+        inv = inverse(s.odom)
+        f = self.packet.get('road') or {}
+        t = f.get('ns', 0)*1e-9
+        side = getattr(self, 'bend_div', None)
+        sg = side[1] if side and side[0] == self.stage_id else (1 if self.task.lane == 'bl_in' and self.bl_near() else 0)
+        pts = []
+        if sg and f.get('pose') is not None and 0 <= s.t-t < .5:
+            for a, b, dx, dy in f.get('dashes', ()):
+                x, y = apply(inv, apply(f['pose'], (a, b)))
+                if .03 < x < .90 and abs(y) < .50:
+                    pts.append((x, y))
+        pts.sort()
+        if len(pts) >= 2:
+            path = [(0., 0.)]
+            for i, (x, y) in enumerate(pts):
+                qx, qy = pts[min(i+1, len(pts)-1)]
+                ox, oy = pts[max(i-1, 0)]
+                hx, hy = qx-ox, qy-oy
+                n = math.hypot(hx, hy) or 1.
+                px, py = x + sg*.0975*hy/n, y - sg*.0975*hx/n   # right of the dashes when sg=+1
+                if px > path[-1][0] + .01:
+                    path.append((px, py))
+            if len(path) >= 3:
+                if getattr(self, 'dashline_note', None) != self.stage_id:
+                    self.dashline_note = self.stage_id
+                    self.event('info', f'c2.27z6: no lane edge, following the white dash line ({len(pts)} dashes), dashes kept on the {"left" if sg > 0 else "right"}')
+                v, w = pursue(self.lim, Polyline(path), .03)
+                out = Command(v, w, 'dashline', 'camera_dashline', apply_all(s.odom, path), False,
+                              dict(src='camera_dashline', why=why, dashes=len(pts)))
+                keep, self.coasting = self.wait_since, True
+                try:
+                    return self.checked(s, out, .03, getattr(self, 'coast_dt', .05), 'camera_dashline')
+                finally:
+                    self.coasting = False
+                    self.wait_since = None
+        c = getattr(self, 'coast', None)
+        w = max(-.30, min(.30, c[0].w)) if c is not None else 0.
+        if (self.task.kind not in CURVE_KINDS
+                or abs(wrap(s.odom[2]-self.stage_yaw)) >= math.pi/2):
+            w = 0.
+        x = y = h = 0.
+        path = [(0., 0.)]
+        for _ in range(15):
+            h += w/.025*.02
+            x, y = x + .02*math.cos(h), y + .02*math.sin(h)
+            path.append((x, y))
+        if getattr(self, 'creep_note', None) != self.stage_id:
+            self.creep_note = self.stage_id
+            self.event('info', f'c2.27z6: nothing in view, creeping on (w {w:+.2f}) | {why}')
+        out = Command(.025, w, 'blind', 'camera_blind', apply_all(s.odom, path), False,
+                      dict(src='camera_blind', why=why, creep=True))
+        keep, self.coasting = self.wait_since, True
+        try:
+            return self.checked(s, out, .025, getattr(self, 'coast_dt', .05), 'camera_blind')
+        finally:
+            self.coasting = False
+            self.wait_since = None
+
+    def bl_near(self):
+        """c2.27z14: the bl_in stage also covers the bottom straight; its lane-2 dash rules
+        belong to the corner only: within 0.40 m of the corner start or after a 20 deg turn."""
+        if not self.task or str(self.task.lane) != 'bl_in':
+            return True
+        if self.rt and self.rt.key == BL:
+            return self.rt.near
+        c = getattr(self, 'bl_corner', None)
+        o = self.n.odom.latest
+        if c is None or o is None:
+            return True
+        return (math.dist(o[:2], c) < .40
+                or abs(wrap(o[2] - self.stage_yaw)) > math.radians(20))
+
+    def lane2_now(self):
+        """c2.27z7: bl_in corner, a left_in_* lane, or the final stretch right after them = lane 2."""
+        lane = str(self.task.lane) if self.task else ''
+        if lane == 'bl_in':
+            return self.bl_near()  # c2.27z14
+        if lane.startswith('left_in'):
+            return True
+        if self.task and self.task.kind == 'finish' and self.trip and self.trip.actions:
+            last = str(self.trip.actions[-1].lane)
+            return last == 'bl_in' or last.startswith('left_in')
+        return False
+
     def c227w_retry(self, s, reason):
         """c2.27w: a vision/decision failure holds the robot and restarts the same
         stage. Safety faults and a junction turn already under way still end the run."""
         if not RETRY or any(w in reason for w in _SAFETY):
             return None
+        if self.rt or self.z15_straight:
+            # A new camera epoch cannot fix wrong-way odometry. Do not
+            # repeatedly restore the same failed heading or erase a stop gate.
+            if ('unexpected bend' in reason or 'mission timeout' in reason
+                    or 'passed goal' in reason or self.released is not None
+                    or 'vision_wait timeout' not in reason):
+                return None
+            if self.z15_retry and self.z15_retry[0] == self.index:
+                if self.d-self.z15_retry[1] < .05:
+                    return None
+            self.z15_retry = (self.index, self.d)
+        if (self.task is not None and self.task.kind in ('enter', 'merge')  # c2.27z13: merge too
+                and 'unexpected bend direction or missing exit' in reason
+                and math.radians(69) <= abs(wrap(s.odom[2]-self.stage_yaw)) <= math.radians(132)):
+            # c2.27z11: the link turn already happened; retrying it again loops forever.
+            self.event('info', f'c2.27z11 {self.task.kind} treated as done after: {reason}')
+            self.advance(s)
+            return stationary('handoff')
         if (self.task is not None and self.task.kind in TURN
                 and abs(wrap(s.odom[2]-self.stage_yaw)) > math.radians(15)):
             return None
         self.n.cmd.publish(Twist())
         self.v = self.n.brain.v = 0.
-        self.retry_at = s.t + 1.5
+        self.retry_at = s.t + (.3 if NOSTOP else 1.5)  # c2.27z6
         self.retry_trip = self.trip
         self.retry_yaw = (self.index, self.stage_yaw)
         self.retry_n = getattr(self, 'retry_n', 0) + 1
@@ -500,6 +1132,9 @@ class Coordinator:
     def step(self,s):
         if not self.trip:
             return stationary()
+        if self.scan_need:
+            self.scan_timeout()
+            return stationary('scan_hold', scan_frames_needed=self.scan_need)
         at = getattr(self, 'retry_at', None)
         if at is not None and getattr(self, 'retry_trip', None) is not self.trip:
             at = self.retry_at = None  # a new goal replaced the run being retried
@@ -586,6 +1221,8 @@ class Coordinator:
                                                and self.trip.ends_on_bend)
         if final and self.arrival(s):
             return stationary('arrived')
+        if self.task.kind == 'park':
+            return self.c227z_park(s, dt)
         if self.mode != 'G3':
             return self.special(s)
         return self.follow(s,dt,final)
@@ -632,10 +1269,17 @@ class Coordinator:
             if (not brain.junction.passed and brain.junction.path is None and
                     self.d-self.stage_d > TURN_APPROACH_M):
                 raise ValueError('no confirmed junction entry on short approach')
+        if self.mode == 'V2L':
+            brain.z15_west = Z15 and task.lane == 'x_w_n'
+            brain.west_approach = self.west_approach
         out = brain.step(s)
         if out.estop or out.state=='turn_locked' or out.info.get('requires_new_goal'):
             return out
-        if turn and TURN_HOLD and not brain.junction.passed and out.v > 0:
+        if self.west_approach is not None and out.info.get('z16_guided'):
+            if not self.west_noted:
+                self.west_noted = True
+                self.event('info', f"z16 west_camera_approach | {out.info['z16_support']}")
+        elif turn and TURN_HOLD and not brain.junction.passed and out.v > 0:
             out = self.turn_approach(s, out)
         if turn:
             confirmed = self.n.junction_status().get('outlet_confirmed') is True
@@ -770,6 +1414,16 @@ class Coordinator:
             if 0. < x < .65 and abs(y)<.08:
                 self.mark.add(s.stop,s.odom[:2])
         if self.mark.line is None:
+            if (self.rt and self.rt.key in MERGES and self.rt.arc
+                    and self.rt.arc[3] == 'curb'):
+                # The right curb starts turning at the yield. If the stripe
+                # disappeared, stop at the measured tangent before release.
+                pts, stamp, distance, _ = self.rt.arc
+                if s.t-stamp <= 12. and self.d-distance <= .35:
+                    room = apply(inverse(s.odom), pts[1])[0] - .103
+                    if room <= .007:
+                        return self.release_without_line(s, 'camera curb at yield')
+                    return min(.036, stop_cap(self.lim, room))
             if self.d-self.stage_d > .40 or (self.mark.seen and
                     apply(inverse(s.odom),self.mark.seen[-1][0])[0]<.12):
                 return self.release_without_line(s, 'line not confirmed by camera')
@@ -821,6 +1475,21 @@ class Coordinator:
         # lc2.23: a camera gap under 0.7 s / 2.5 cm is bridged on the path the camera gave
         # moments ago in this run (real-time memory), at <=2 cm/s, LiDAR check unchanged.
         c = getattr(self, 'coast', None)
+        if self.rt or self.z15_straight:
+            c = None  # Use a re-projected tangent, never replay old v and w.
+            if self.rt and self.z15_on_approach(s):
+                held = self.rt.tangent(s, self.d)
+                if held:
+                    cmd = self.z15_track(s, held, 'camera_approach', .030)
+                    if cmd is not None:
+                        return cmd
+            if self.rt and self.z15_join:
+                stamp, start, pts = self.z15_join
+                if s.t-stamp < .45 and self.d-start < .012:
+                    cmd = self.z15_track(s, pts, 'camera_exit_join', .025)
+                    if cmd is not None:
+                        return cmd
+                self.z15_join = None
         if (COAST and c is not None and why.startswith('LK5')
                 and (not ROUTE02 or self.task.kind != 'merge' or self.released is not None)
                 and self.task.kind in (*CURVE_KINDS, 'finish')
@@ -853,13 +1522,17 @@ class Coordinator:
             if getattr(self, 'align_note', None) == self.run_id:
                 self.stage_yaw = s.odom[2]  # turned in place: the stage starts facing the lane
             a = self.align_yaw = None
-        blind = self.c227x_blind(s, why)
+        blind = None if self.z15_straight else self.c227x_blind(s, why)
         if blind is not None:
             return blind
         if STRAIGHT_KEEP and self.task.kind == 'finish':
             kept = self.keep_line(s, 'lane lost')
             if kept is not None:
                 return self.checked(s, kept, .03, getattr(self, 'coast_dt', .05), 'camera_keep')
+        if NOSTOP and not self.rt and not self.z15_straight:
+            moved = self.c227z_nostop(s, why)
+            if moved is not None:
+                return moved
         if self.wait_since is None:
             self.event('info','vision_wait | '+why)
             self.wait_since = s.t
@@ -1125,6 +1798,110 @@ class Coordinator:
 
         return apply_all(ref,line),t
 
+    def z15_on_approach(self, s):
+        rt = self.rt
+        x, _, _ = rt.position(s.odom)
+        if rt.key in MERGES:
+            return self.released is None
+        if rt.key == BL:
+            return not rt.near
+        if rt.key == 'bottom':
+            return True
+        return not rt.arc and x < -.065
+
+    def z15_track(self, s, pts, source, speed):
+        # Slice at the car. The pursuit implementation only looks in the
+        # first 40 cm. Never extend a selected path beyond its measured end.
+        path = Polyline(apply_all(inverse(s.odom), pts))
+        at, side = path.project((0., 0.))
+        left = path.length-at
+        if abs(side) > .072 or left < .025:
+            return None
+        local = Polyline(path.slice(max(0., at-.02), path.length, .015))
+        look = min(.12, left)
+        lim = replace(self.lim, look_min=look, look_max=look)
+        v = min(speed, ramp(lim, self.v, speed, self.z15_dt))
+        v, w = pursue(lim, local, v)
+        out = Command(v, w, 'camera_follow', source, apply_all(s.odom, local.points),
+                      False, dict(src=source, off_m=round(side,3), left_m=round(left,3)))
+        return self.checked(s, out, speed, self.z15_dt, source)
+
+    def z15_arc(self, s, final):
+        rt = self.rt
+        pts, stamp, distance, label = rt.arc
+        if s.t-stamp > 35. or self.d-distance > .95:
+            rt.arc = None
+            return None
+        if 'arc' not in rt.noted:
+            rt.noted.add('arc')
+            self.event('info', f'z15 {rt.key} confirmed from {label} in independent frames')
+        line = Polyline(pts)
+        at, off = line.project(s.odom[:2])
+        left = line.length - at
+        error = wrap(s.odom[2] - line.at(line.length)[2])
+        if abs(off) > .072:
+            rt.arc = None
+            self.event('info', f'z15 {rt.key} arc offset {100*off:+.1f} cm, reacquiring')
+            return None
+        # Never coast across the next yield, stop or signal. Transfer the
+        # camera-confirmed tangent early enough to detect the next stripe.
+        if not final and left < .055 and abs(error) < math.radians(12):
+            if rt.key == WEST:
+                self.z15_outlet = (self.index+1, line.at(line.length), s.t, self.d)
+            return self.advance(s)
+        return self.z15_track(s, pts, 'camera_arc_'+rt.key, .035)
+
+    def z15_prepare(self, s, dt, final):
+        rt = self.rt
+        self.z15_dt = dt
+        clean = rt.filter(s)
+        if (s.edge is not None and clean.edge is None or
+                s.lane is not None and clean.lane is None) and 'cross' not in rt.noted:
+            rt.noted.add('cross')
+            self.event('info', f'z15 {rt.key} transverse stripe excluded from steering')
+        s = clean
+        x, y, h = rt.position(s.odom)
+        if rt.key == BL and -.065 <= x <= .34 and abs(y) <= .40:
+            rt.near = True
+        if self.z15_on_approach(s):
+            rt.observe_line(s, self.d)
+        road = self.packet.get('road') or {}
+        if rt.key != 'bottom' and (rt.key not in MERGES or self.mark.line is None):
+            rt.curb(s, road, self.d)
+        if rt.key in MERGES:
+            if self.mark.line is not None:
+                rt.arc = None  # prefer the yield line observed on this approach
+            if self.released is not None:
+                if MERGEARC and self.mark.line is not None:
+                    held = self.merge_follow(s, dt)
+                    if held is not None:
+                        return s, held
+            else:
+                gap = apply(inverse(s.odom), self.mark.line)[0] if self.mark.line is not None else -x
+                # The yield stripe controls speed. It is never a steering edge.
+                if .025 < gap <= .265:
+                    line = rt.tangent(s, self.d)
+                    if line:
+                        return s, self.z15_track(s, line, 'camera_yield_approach', .035)
+                return s, None
+        if rt.key in (BR, BL):
+            rt.corner(s, road, self.d)
+        if rt.arc and (rt.key != BL or rt.near or x >= -.115):
+            held = self.z15_arc(s, final)
+            if held is not None:
+                return s, held
+        if rt.key == 'bottom' or (rt.key == BL and not rt.near):
+            line = rt.tangent(s, self.d)
+            if line:
+                return s, self.z15_track(s, line, 'camera_school', .05)
+        if rt.key == BL and rt.near and not rt.arc and DASHFIRST:
+            # The divider may be the only evidence left. It must be usable
+            # even when LK5 cannot first produce a lane of its own.
+            dp, _ = self.dash_path(s, 1, need=3)
+            if dp is not None and Polyline(dp).length >= .15:
+                return s, self.z15_track(s, apply_all(s.odom, dp), 'camera_dashline', .035)
+        return s, None
+
     def follow(self,s,dt,final):
         kind, driver = self.task.kind, self.n.brain
         yaw = wrap(self.stage_yaw - s.odom[2])
@@ -1137,13 +1914,35 @@ class Coordinator:
                 return stationary('stop_line')
         if kind=='finish' and abs(yaw)>.56:
             raise ValueError('unexpected bend on final straight')
+        if self.rt or self.z15_straight:
+            # Applies even if LK5 hands off to a remembered trajectory.
+            self.z15_cap = cap
+            if final:
+                self.z15_cap = min(cap, stop_cap(self.lim,
+                    math.dist(s.odom[:2],self.trip.goal[:2])-.012))
+        if self.rt and self.rt.key in (BR,BL,WEST):
+            # The previous corner can finish at 75 degrees. Its remaining
+            # rotation is not progress on the next right turn.
+            yaw = wrap(self.rt.ref[2] - s.odom[2])
         if kind in CURVE_KINDS:
             # LK5 drives the entire bend. A heading change alone cannot
             # declare completion: two observations of the outlet are required.
             if yaw > 2.04 or yaw < -.55:
                 raise ValueError('unexpected bend direction or missing exit')
-            if self.exit_seen(s,1.24 < yaw < 1.94) and not final:
+            aligned = 1.24 < yaw < 1.94
+            if self.rt:
+                x, y, _ = self.rt.position(s.odom)
+                aligned = (abs(yaw-QUARTER) < math.radians(12)
+                           and abs(x-.2475) < .12 and y < -.095
+                           and (self.rt.key not in MERGES or self.released is not None))
+                if self.rt.arc:
+                    aligned = False  # hand off the measured tangent in z15_arc
+            if self.exit_seen(s,aligned) and not final:
                 return self.advance(s)
+        if self.rt:
+            s, held = self.z15_prepare(s, dt, final)
+            if held is not None:
+                return held
         if kind=='straight' and self.released is not None:
             if self.d-self.released > (1.0 if ROUTE02 else 1.3):  # c2.27u: lc2.25 value
                 raise ValueError('through outlet missing')
@@ -1257,9 +2056,18 @@ class Coordinator:
                 # the circle radius, spacing and >=3 marks still decide.
                 keep += [(x, y, 0., 0.) for x, y in road.get('dash_round', ())]
                 self.packet = dict(self.packet, road=dict(road, dashes=keep, guide_only=True))
+        if self.rt and self.rt.key == WEST and GUIDEFIT:
+            x, y, _ = self.rt.position(s.odom)
+            if not self.rt.arc and -.40 < x < .065 and abs(y) < .10:
+                self.guide_fit(s, dt, build_only=True)
+                if self.rt.arc:
+                    held = self.z15_arc(s, final)
+                    if held is not None:
+                        return held
         extra = (self.bend_edge(s) or self.dash_edge(s)
                  or (self.curb_only(s, kind) if (kind == 'enter' or (kind == 'merge' and not ROUTE02))
-                     else None)) if kind in CURVE_KINDS else None
+                     else None)) if (kind in CURVE_KINDS and
+                     not (self.rt and self.rt.key == BL and not self.rt.near)) else None
 
         # On a link the straight loop/road lane stays in view; the taped guide arc must win.
         turning = kind in ('enter','merge') and GUIDE_LINKS
@@ -1271,6 +2079,18 @@ class Coordinator:
                 self.outer_stamp = extra[1]
             driver.g3_dash = extra[0] if extra[1]==self.dash_stamp else None
 
+        if kind == 'enter' and GUIDE_LINKS and extra:
+            self.enter_arc_seen = self.stage_id  # c2.27z9: existing arc found -> existing method only
+        if (kind == 'enter' and GUIDE_LINKS and GUIDEFIT and not extra and not self.rt
+                and getattr(self, 'enter_arc_seen', None) != self.stage_id):
+            fitted = self.guide_follow(s, dt)  # c2.27z10
+            if fitted is not None:
+                return fitted
+        if (kind == 'merge' and MERGEARC and self.task.lane == 'turn_e_to_right' and not self.rt
+                and self.released is not None and not extra):
+            held = self.merge_follow(s, dt)  # c2.27z13
+            if held is not None:
+                return held
         out = driver.step(s)
         if out.estop:
             return out
@@ -1301,6 +2121,23 @@ class Coordinator:
             kept = self.straight_keep(s, out)
             if kept is not None:
                 out, src, cap = kept, 'camera_keep', min(cap, .03)
+        dashed = False
+        if not self.rt and kind == 'bend' and DASHFIRST and self.task.lane == 'bl_in' and self.bl_near():
+            # c2.27z8: the divider dashes are this corner's clearest mark. Use them first.
+            dp, nd = self.dash_path(s, 1, need=3)
+            if dp is not None and Polyline(dp).length >= .15:
+                v, w = pursue(self.lim, Polyline(dp), .045)
+                out = replace(out, v=v, w=w, route_odom=apply_all(s.odom, dp))
+                src, cap, dashed = 'camera_dashline', .045, True
+                if getattr(self, 'dashfirst_note', None) != self.stage_id:
+                    self.dashfirst_note = self.stage_id
+                    self.event('info', f'c2.27z8 bl_in: steering on the white dash line ({nd} dashes), lane 2 at 9.75 cm, <=4.5 cm/s')
+        if (not dashed and kind == 'bend' and BEND_SIDE and self.task.lane == 'bl_in' and self.bl_near()
+                and not self.rt
+                and driver.seen_t != self.bend_stamp):
+            out, src, cap = self.bend_side(s, out, src, cap)
+        elif kind == 'finish' and BEND_SIDE and self.lane2_now():
+            out, src, cap = self.bend_side(s, out, src, cap)  # c2.27z7: lane 2 centre
         if final:
             # Only slows down. The direction to the goal is never a steering input.
             cap = min(cap,stop_cap(self.lim,math.dist(s.odom[:2],self.trip.goal[:2])-.012))
@@ -1355,6 +2192,8 @@ class Coordinator:
     def checked(self,s,out,cap,dt,src):
         if not out.route_odom or len(out.route_odom)<2:
             return self.waiting(s,'no camera path')
+        if self.rt or self.z15_straight:
+            cap = min(cap, self.z15_cap)
         local = Polyline(apply_all(inverse(s.odom),out.route_odom))
         gap = ahead_on_path(s.scan,local,reach=.37,half=.075)
         if not math.isfinite(gap):
@@ -1366,7 +2205,11 @@ class Coordinator:
             if (src not in ('camera_memory', 'camera_blind', 'camera_keep') and out.v > 0
                     and len(out.route_odom) >= 4):
                 try:
-                    if Polyline(out.route_odom).length >= .15:
+                    if (Polyline(out.route_odom).length >= .15 and
+                            (not self.rt or (src in ('camera_vision','camera_edge','camera_bend',
+                                                     'camera_dash_bend','camera_dashline','camera_outer_bend')
+                                             and forward(out.route_odom, s.odom)))):
+                        self.z15_best_d = self.d
                         self.best_path = (self.trip, list(out.route_odom), s.t, src)  # c2.27x
                 except ValueError:
                     pass

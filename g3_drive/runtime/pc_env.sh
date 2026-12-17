@@ -7,3 +7,4 @@ export ROS_DOMAIN_ID=30
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
 export PYTHONNOUSERSITE=1
+export AMODE_PC="$HOME/amode_pc" AMODE_PH="$HOME/amode_pc/pinky_home"

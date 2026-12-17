@@ -69,6 +69,7 @@ def match(grid, scan):
 
 
 YAW_HINT = None
+XY_HINT = None
 
 
 def _wrap(a):
@@ -79,9 +80,10 @@ def pick_by_hint(engine, result, scan):
     modes = result.get('modes') or []
     for m in modes:
         print(f"  후보 {describe(m['pose'])}  rank={m['rank_m']*1000:.1f} mm", flush=True)
-    cone = [m for m in modes if abs(_wrap(m['pose'][2]-YAW_HINT)) <= math.radians(45)]
+    cone = [m for m in modes if abs(_wrap(m['pose'][2]-YAW_HINT)) <= math.radians(45)
+            and (XY_HINT is None or math.dist(m['pose'][:2], XY_HINT) <= .15)]
     if not cone:
-        raise RuntimeError(f'방향 힌트 {math.degrees(YAW_HINT):.0f}° ±45° 안에 후보가 없습니다.')
+        raise RuntimeError(f'힌트(방향 {math.degrees(YAW_HINT):.0f}°±45°, 위치 {XY_HINT} ±15 cm) 안에 후보가 없습니다.')
     best = cone[0]
     for m in cone[1:]:
         far = math.dist(m['pose'][:2], best['pose'][:2]) > .12
@@ -175,8 +177,11 @@ def main():
     parser.add_argument('--check-only', action='store_true', help='후보만 검증하고 /initialpose 발행 생략')
     parser.add_argument('--yaw-hint', type=float, required=True,
                         help='map 기준 로봇 방향 대략값(도). 예: 경로02 출발 -19, 경로01·03 출발 -110')
+    parser.add_argument('--xy-hint', type=float, nargs=2, metavar=('X', 'Y'),
+                        help='map 기준 로봇 위치 대략값(m), 반경 15 cm 안 후보만')
     args = parser.parse_args()
-    global YAW_HINT
+    global YAW_HINT, XY_HINT
+    XY_HINT = tuple(args.xy_hint) if args.xy_hint else None
     YAW_HINT = math.radians(args.yaw_hint)
     rclpy.init(args=[])
     node = FieldInputs()

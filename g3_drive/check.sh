@@ -2,10 +2,10 @@
 # Static preflight: no ROS nodes, Docker containers or robot connections.
 set -euo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-team="$kit/runtime/basic_drive"
+team=$HOME/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive
 (cd "$team" && sha256sum --quiet -c "$kit/team.sha256")
-(cd "$kit/runtime/turns_patch" && sha256sum --quiet -c "$kit/r6b.sha256")
-for script in "$kit"/*.sh "$kit"/overlay/*.sh "$kit"/runtime/pc_env.sh; do
+(cd "$HOME/amode_pc/turns_patch" && sha256sum --quiet -c "$kit/r6b.sha256")
+for script in "$kit"/*.sh "$kit"/overlay/*.sh; do
     bash -n "$script"
 done
 python3 -BIS - "$kit" <<'PY'
@@ -16,12 +16,8 @@ from pathlib import Path
 kit = Path(sys.argv[1])
 for path in kit.rglob('*.py'):
     compile(path.read_bytes(), str(path), 'exec')
-for name in ('runtime/amcl.yaml', 'runtime/pc_env.sh', 'runtime/auto_localization/engine.py',
-             'runtime/auto_localization/startup_inputs.py', 'runtime/auto_localization/startup_seed.py',
-             'runtime/auto_localization/startup_worker.py', 'runtime/auto_localization/match_core/occupancy.py',
-             'runtime/basic_drive/amode_drive/ros/pinky_guard.py', 'runtime/basic_drive/amode_drive/ros/camera_sender.py',
-             'relocalize.py', 'relocalize_hint.py', 'run_relocalize_hint.sh', 'run_drive.sh', 'run_monitor.sh', 'pinky_guard.sh', 'connect_pinky.sh', 'preflight.py',
-             'g3_control.py', 'g3_plan.py', 'run_drive_udp.sh', 'g3_check_tf_udp.py',
+for name in ('run_drive.sh', 'run_monitor.sh', 'pinky_guard.sh', 'connect_pinky.sh', 'preflight.py',
+             'g3_control.py', 'right_turns_z15.py', 'west_approach_z16.py', 'left_final_map.py', 'g3_plan.py', 'run_drive_udp.sh', 'g3_check_tf_udp.py',
              'g3_vision.launch.py', 'fastdds_vision.xml',
              'stopline_node.py', 'camera_road.py', 'link_paint.py', 'brain_node.py', 'camera_frames.py', 'sitecustomize.py', 'g3_monitor.py',
              'amode_live_turns.py', 'amode_lane_change.py', 'lc2_vision.py',
@@ -32,7 +28,8 @@ for name in ('runtime/amcl.yaml', 'runtime/pc_env.sh', 'runtime/auto_localizatio
 # Guard the boundary between initial planner and motion. Static inspection only.
 tree = ast.parse((kit/'g3_control.py').read_text())
 coord = next(c for c in tree.body if isinstance(c,ast.ClassDef) and c.name=='Coordinator')
-guarded = {'switch','advance','finish','step','update','special','arrival','gate_cap','follow','checked'}
+guarded = {'switch','advance','finish','step','update','special','arrival','gate_cap','follow','checked',
+           'z15_prepare','z15_on_approach','z15_track','z15_arc'}
 for method in coord.body:
     if isinstance(method,ast.FunctionDef) and method.name in guarded:
         for node in ast.walk(method):
