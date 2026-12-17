@@ -57,8 +57,10 @@ class SignalFeed:
         controller: Any,
         now: Callable[[], Any],
         period_s: float = 0.2,
+        boards: Any = None,
     ) -> None:
         self.controller, self.now, self.period_s = controller, now, period_s
+        self.boards = boards  # SignalBoards: the physical lights follow the plan.
         kind = string_type()
         self._kind = kind
         self._publish = [bus.publisher(TOPIC, kind, SIGNAL_QOS) for bus in buses]
@@ -68,6 +70,8 @@ class SignalFeed:
         text = message(self.controller)
         for publish in self._publish:
             publish(self._kind(data=text))
+        if self.boards is not None:
+            self.boards.step()
 
     def run(self, stop: threading.Event) -> None:
         last = time.monotonic()

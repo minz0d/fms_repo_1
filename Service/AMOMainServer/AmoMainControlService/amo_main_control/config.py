@@ -29,6 +29,17 @@ def _domains(text: str) -> tuple[int, ...]:
     return domains
 
 
+def _board_domain(text: str) -> int | None:
+    """AMO_SIGNAL_BOARDS: '' off, '1' the boards' own domain 71, or a domain id."""
+    text = text.strip()
+    if text in ('', '0'):
+        return None
+    domain = 71 if text == '1' else int(text)
+    if not 0 <= domain <= 232:
+        raise ValueError('AMO_SIGNAL_BOARDS must be 1 or a ROS domain id 0-232.')
+    return domain
+
+
 def _rule(text: str) -> str:
     if text not in ('occupancy', 'reservation'):
         raise ValueError('AMO_TRAFFIC must be occupancy or reservation.')
@@ -66,6 +77,7 @@ class Settings:
     avoid_roads: tuple[str, ...] = ()
     # ROS mode: Main Control runs the junction signal plan and sends it to robots.
     signal_master: bool = True
+    signal_boards_domain: int | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -92,6 +104,7 @@ class Settings:
             use_stands=os.environ.get('AMO_STANDS', '') == '1',
             junction_rule=_rule(os.environ.get('AMO_TRAFFIC', 'occupancy')),
             signal_master=os.environ.get('AMO_SIGNAL_MASTER', '1') != '0',
+            signal_boards_domain=_board_domain(os.environ.get('AMO_SIGNAL_BOARDS', '')),
             avoid_roads=tuple(
                 r.strip()
                 for r in os.environ.get('AMO_AVOID_ROADS', '').split(',')

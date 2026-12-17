@@ -40,6 +40,7 @@ from amo_main_control.adapters.mock.simulator import (
     Simulator,
 )
 from amo_main_control.adapters.mock.trips import LaneRoutes
+from amo_main_control.adapters.ros.signal_boards import SignalBoards
 from amo_main_control.adapters.ros.signal_feed import SignalFeed
 from amo_main_control.application.auth import AuthService
 from amo_main_control.application.context import FmsSettings
@@ -217,6 +218,16 @@ def _ros(settings: Settings, stack: ExitStack) -> tuple[Fms, SignalFeed | None]:
     )
     feed = None
     if settings.signal_master:
-        feed = SignalFeed(buses, MockSignalController(HEADS), lambda: datetime.now(UTC))
+        controller = MockSignalController(HEADS)
+        boards = None
+        if settings.signal_boards_domain is not None:
+            board_bus = RclpyBus(settings.signal_boards_domain, 'amo_signal_boards')
+            stack.callback(board_bus.close)
+            boards = SignalBoards(board_bus, controller)
+            _log.info(
+                'Signal boards: ESP32 lights follow the plan in domain %d',
+                settings.signal_boards_domain,
+            )
+        feed = SignalFeed(buses, controller, lambda: datetime.now(UTC), boards=boards)
         _log.info('Signal master on: phases to /amode/signals_fms in every domain')
     return fms, feed
