@@ -73,6 +73,10 @@ class BrainNode(Node):
             raise RuntimeError('Start with scenario:=none and submit a fresh RViz goal')
         self.pending = None
         self.g3 = Coordinator(self)
+        self.fms = None  # Main Control link: fms_link.py
+        if __import__('os').environ.get('AMODE_FMS') == '1':
+            import fms_link
+            self.fms = fms_link.attach(self)
         self.get_logger().info(f'camera input {v6}/vision/lane | LK5 + visual turns | guard required')
 
     def now(self) -> float:
@@ -144,6 +148,8 @@ class BrainNode(Node):
             self.heads, self.heads_t = heads, self.now()
 
     def on_mission(self, msg: String) -> None:
+        if self.fms is not None:  # Main Control starts, holds and resumes the run.
+            return self.fms.on_mission(msg.data)
         # Other PC3 tools may request a stop but may not start/resume this runner.
         try:
             verb = json.loads(msg.data).get('cmd')
@@ -240,6 +246,9 @@ class BrainNode(Node):
             info['left_stop'] = 'rechecked' if self.left_stop.borrowed else 'observed'
         info.update(self.junction_status())
         info.update(self.g3.status())
+        if self.fms is not None:
+            info['g3_state'] = info['state']
+            info.update(self.fms.status())
         self.status.publish(String(data=json.dumps(info, default=float)))
 
     def publish_route(self) -> None:
