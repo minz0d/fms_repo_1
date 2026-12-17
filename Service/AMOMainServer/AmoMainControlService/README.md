@@ -135,6 +135,7 @@ DB만 주면 로그인과 운영 현황만 제공하고, 차량 연결이 없으
 | `AMO_SIMULATION` | `1`이면 mock 차량 4대로 FMS를 돌린다 |
 | `AMO_DEV_PASSWORD` | DB 없는 시뮬레이션의 `admin@amo.local` 비밀번호. 메모리에만 있다 |
 | `AMO_AVOID_ROADS` | 경로에 쓰지 않을 지도 도로 묶음(쉼표). 그 위 정류장은 호출할 수 없다. 예: 바깥 순환로만 = `junction,link,road_e,road_n,road_w,depot` (정류장 S2·S5·S7·S8·S9·S11·S12) |
+| `AMO_AVOID_LANES` | 경로에 쓰지 않을 차로(쉼표). 예: 아직 실차 미검증인 교차로 좌회전 = `x_n_e,x_w_n,x_e_n,x_n_w` (이때 S3는 호출할 수 없다) |
 | `AMO_SIGNAL_MASTER` | 기본 `1`. 관제가 교차로 신호 주기를 돌리고 모든 차량 도메인에 `/amode/signals_fms`로 보낸다. `0`이면 끈다 |
 | `AMO_SIGNAL_BOARDS` | 실물 ESP32 신호등(SignalKit) 연동. `1`이면 보드 도메인 71에서 A(TL-E)·B(TL-N)·C(TL-W)가 관제 주기를 따른다. 교차하는 방향은 적색 회신을 받은 뒤에만 녹색을 보낸다. micro-ROS Agent가 같은 컴퓨터에서 실행 중이어야 한다 |
 | `AMO_SIM_RIDE_EVERY_S` | 시뮬레이션 호출 간격(기본 30초, `0`이면 자동 호출 없음) |

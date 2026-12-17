@@ -75,6 +75,8 @@ class Settings:
     # Road groups of the map no route may use, e.g. the ones a real robot cannot
     # drive yet. Stops on them cannot be booked.
     avoid_roads: tuple[str, ...] = ()
+    # Single lanes routes keep off, e.g. junction turns not yet driven on the track.
+    avoid_lanes: tuple[str, ...] = ()
     # ROS mode: Main Control runs the junction signal plan and sends it to robots.
     signal_master: bool = True
     signal_boards_domain: int | None = None
@@ -109,5 +111,10 @@ class Settings:
                 r.strip()
                 for r in os.environ.get('AMO_AVOID_ROADS', '').split(',')
                 if r.strip()
+            ),
+            avoid_lanes=tuple(
+                k.strip()
+                for k in os.environ.get('AMO_AVOID_LANES', '').split(',')
+                if k.strip()
             ),
         )

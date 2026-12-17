@@ -59,3 +59,21 @@ def test_settings_read_the_list():
         assert Settings.from_env().avoid_roads == ('junction', 'link')
     finally:
         del os.environ['AMO_AVOID_ROADS']
+
+
+LEFT_TURNS = ('x_n_e', 'x_w_n', 'x_e_n', 'x_n_w')
+
+
+def test_single_lanes_can_be_avoided_and_the_junction_straight_stays():
+    routes = LaneRoutes(GRAPH, 0.1, avoided_lanes(Settings(avoid_lanes=LEFT_TURNS)))
+    x, y = at('S5')
+    route = routes.plan(x, y, 0.0, 'S4')
+    assert route is not None and not set(route.lanes) & set(LEFT_TURNS)
+    assert 'x_w_e' in route.lanes  # The straight driven on 12-17.
+    assert routes.between('S2', 'S3') is None  # Reached by left turns only.
+
+
+def test_unknown_lanes_are_refused(monkeypatch):
+    monkeypatch.setenv('AMO_AVOID_LANES', 'x_n_e, nowhere')
+    with pytest.raises(ConfigError, match='nowhere'):
+        avoided_lanes(Settings.from_env())

@@ -120,19 +120,25 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
 
 
 def avoided_lanes(settings: Settings) -> frozenset[str]:
-    """Lanes of the road groups in AMO_AVOID_ROADS (e.g. junction,link)."""
+    """Lanes routes keep off: the road groups in AMO_AVOID_ROADS (e.g. junction,link)
+    and the single lanes in AMO_AVOID_LANES (e.g. x_n_e,x_w_n)."""
     roads = {lane.road for lane in GRAPH.lanes.values()}
     unknown = sorted(set(settings.avoid_roads) - roads)
     if unknown:
         raise ConfigError(
             f'AMO_AVOID_ROADS: unknown road groups {unknown}; the map has {sorted(roads)}'
         )
+    unknown = sorted(set(settings.avoid_lanes) - set(GRAPH.lanes))
+    if unknown:
+        raise ConfigError(f'AMO_AVOID_LANES: unknown lanes {unknown}')
     lanes = frozenset(
         key for key, lane in GRAPH.lanes.items() if lane.road in settings.avoid_roads
-    )
+    ) | frozenset(settings.avoid_lanes)
     if lanes:
         _log.info(
-            'Routes avoid %s (%d lanes)', ','.join(settings.avoid_roads), len(lanes)
+            'Routes avoid %s (%d lanes)',
+            ','.join((*settings.avoid_roads, *settings.avoid_lanes)),
+            len(lanes),
         )
     return lanes
 
