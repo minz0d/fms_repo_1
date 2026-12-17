@@ -31,13 +31,16 @@ from amo_main_control.adapters.db.store import PgStore
 from amo_main_control.adapters.http.staff_routes import StaffApi
 from amo_main_control.adapters.mock.accounts import MemoryAccounts
 from amo_main_control.adapters.mock.mock_vehicle import MockVehicleLink
+from amo_main_control.adapters.mock.signals import MockSignalController
 from amo_main_control.adapters.mock.simulator import (
     GRAPH,
+    HEADS,
     SIM_PLACES,
     SimSettings,
     Simulator,
 )
 from amo_main_control.adapters.mock.trips import LaneRoutes
+from amo_main_control.adapters.ros.signal_feed import SignalFeed
 from amo_main_control.application.auth import AuthService
 from amo_main_control.application.context import FmsSettings
 from amo_main_control.application.fms import Fms
@@ -94,12 +97,17 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
         accounts, operations = _memory_accounts(settings), None
     auth = AuthService(accounts, secret, settings.session_ttl_s)
     if ros:
-        fms = _ros(settings, stack)
+        fms, feed = _ros(settings, stack)
+        workers = [Ticker(fms).run]
+        signals = None
+        if feed is not None:
+            workers.append(feed.run)
+            signals = feed.controller.snapshot
         if operations is None:
-            operations = MemoryOperations(fms.store)
+            operations = MemoryOperations(fms.store, signals=signals)
         return Runtime(
             StaffApi(auth, operations, fms.operator, fms.rides, fms.perception),
-            workers=(Ticker(fms).run,),
+            workers=tuple(workers),
         )
     if not settings.simulation:
         return Runtime(StaffApi(auth, operations))
@@ -162,7 +170,7 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
     return fms, simulator
 
 
-def _ros(settings: Settings, stack: ExitStack) -> Fms:
+def _ros(settings: Settings, stack: ExitStack) -> tuple[Fms, SignalFeed | None]:
     """Main Control with the ROS 2 vehicle link; needs ROS 2 and amo_msgs."""
     try:
         from amo_main_control.adapters.ros.rclpy_bus import RclpyBus
@@ -207,4 +215,8 @@ def _ros(settings: Settings, stack: ExitStack) -> Fms:
         ','.join(map(str, settings.ros_domains)),
         ','.join(settings.vehicle_nos),
     )
-    return fms
+    feed = None
+    if settings.signal_master:
+        feed = SignalFeed(buses, MockSignalController(HEADS), lambda: datetime.now(UTC))
+        _log.info('Signal master on: phases to /amode/signals_fms in every domain')
+    return fms, feed

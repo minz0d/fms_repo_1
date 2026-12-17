@@ -64,6 +64,8 @@ class Settings:
     # Road groups of the map no route may use, e.g. the ones a real robot cannot
     # drive yet. Stops on them cannot be booked.
     avoid_roads: tuple[str, ...] = ()
+    # ROS mode: Main Control runs the junction signal plan and sends it to robots.
+    signal_master: bool = True
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -89,6 +91,7 @@ class Settings:
             home_place_key=os.environ.get('AMO_HOME_PLACE', 'DEPOT'),
             use_stands=os.environ.get('AMO_STANDS', '') == '1',
             junction_rule=_rule(os.environ.get('AMO_TRAFFIC', 'occupancy')),
+            signal_master=os.environ.get('AMO_SIGNAL_MASTER', '1') != '0',
             avoid_roads=tuple(
                 r.strip()
                 for r in os.environ.get('AMO_AVOID_ROADS', '').split(',')
