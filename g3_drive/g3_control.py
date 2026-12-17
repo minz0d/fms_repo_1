@@ -47,8 +47,16 @@ import amode_lane_change as lc
 from g3_plan import YIELDS, plan
 from amode_drive.linememory import LineMemory
 from camera_road import Connector, observed_exit
-from right_turns_z15 import BR, BL, EAST, MERGES, WEST, QUARTER, RightTurn, forward, turn_windows
+from right_turns_z15 import BR, BL, EAST, WEST, QUARTER, RightTurn, forward, turn_windows
 from west_approach_z16 import WestApproach
+from north_entry_z18 import NorthEntry
+from east_merge_z18 import EastStart
+from station_z20 import identify, near_terminal, EndPaint, terminal_error, reserved_bay
+from station_exit_z20 import short_exit, visual_stamp
+from station_paint_z20 import StationPaint, MERGE_KEYS, WEST_MERGE, WEST_WINDOW, ENTRY_WINDOWS
+from right_turns_z15 import quarter
+
+Z20 = os.environ.get('AMODE_G3_Z20', '1') == '1'
 
 
 def stationary(reason='idle', **info):
@@ -69,6 +77,9 @@ MERGEARC = os.environ.get('AMODE_G3_MERGEARC', '1') == '1'  # c2.27z13
 NOLIDAR = os.environ.get('AMODE_G3_NOLIDAR', '1') == '1'  # c2.27y
 Z15 = os.environ.get('AMODE_G3_Z15', '1') == '1'
 Z16 = Z15 and os.environ.get('AMODE_G3_Z16', '1') == '1'
+Z18 = os.environ.get('AMODE_G3_Z18', '1') == '1'
+Z19_WEST = os.environ.get('AMODE_G3_Z19_WEST', '1') == '1'
+Z19_NORTH = os.environ.get('AMODE_G3_Z19_NORTH', '1') == '1'
 PARK = os.environ.get('AMODE_G3_PARK', '1') == '1'  # c2.27z
 BEND_SIDE = os.environ.get('AMODE_G3_BEND_SIDE', '1') == '1'  # c2.27z (c2.33, bl_in only)
 # Depot bays (board m): centre, facing the aisle. f17_features D1-D4.
@@ -139,6 +150,11 @@ class Coordinator:
         node.create_subscription(Bool, '/amode/arm', self.disarm, 5)
         node.create_subscription(String, '/amode/turn_guides', self.guides, 3)
         self.trip = self.task = self.board_odom = None
+        self.z20_station = self.z20_origin = ''
+        self.z20_stamp = self.z20_receipt = None
+        self.z20_ready = node.create_publisher(String,'/amode/g3_stations_ready',1)
+        node.create_timer(.25, self.station_ready)
+        node.create_subscription(PoseStamped,'/amode/g3_preview',self.station_preview,1)
         self.run_id = self.stage_id = self.mode = ''
         self.d = self.v = 0.
         self.last_goal_stamp = -math.inf
@@ -157,7 +173,23 @@ class Coordinator:
         self.had_signal = False
         self.preview_check = None
         node.create_timer(.25, self.report_preview)
-        node.get_logger().info(f'G3 READY | c2.27z17_codex | west left={Z16} | right turns={Z15} | NOLIDAR={NOLIDAR} | /goal_pose | disarmed = preview only | armed = fresh goal')
+        node.get_logger().info(f'G3 READY | c2.27z20_codex | stations={Z20} | z18={Z18} | west19={Z19_WEST} | north19={Z19_NORTH} | west left={Z16} | right turns={Z15} | NOLIDAR={NOLIDAR} | /goal_pose | disarmed = preview only | armed = fresh goal')
+
+    def station_ready(self):
+        now = self.n.now()
+        armed = self.guard_doc.get('armed') if 0 <= now-self.seen.get('guard',-math.inf) < 1.2 else None
+        self.z20_ready.publish(as_msg(build='c2.27z20_codex',time=now,armed=armed,
+            enabled=Z20, idle=bool(not self.trip and self.n.pending is None and self.odom_speed <= .018),
+            localized=bool(not self.trip and self.board_odom is not None and now-self.reset_at >= 1.
+                           and 0 <= now-self.seen.get('tf',-math.inf) <= .85)))
+
+    def station_preview(self, msg):
+        # This endpoint cannot change the controller state during a mission.
+        stamp_ns = msg.header.stamp.sec*10**9+msg.header.stamp.nanosec
+        if self.trip or self.n.pending is not None or self.guard_doc.get('armed') is not False:
+            self.event('reject','preview requires idle and disarmed',goal_stamp_ns=stamp_ns)
+            return
+        self._goal(msg, preview_only=True)
 
     def report_preview(self):
         """Report live evidence for an initial lane change. Never start a mission."""
@@ -185,6 +217,7 @@ class Coordinator:
             f'{missing or "streams current"} | preview only')
 
     def event(self, event, text, **extra):
+        extra.setdefault('goal_stamp_ns', self.z20_stamp)
         self.events.publish(as_msg(event=event, id=self.run_id, message=text,
                                    mode=self.mode, progress_m=round(self.d,3), **extra))
         log = self.n.get_logger()
@@ -200,7 +233,8 @@ class Coordinator:
             return {}
         now = self.n.now()
         return dict(bend_check=self.bend_check, route_id=self.run_id, stage_id=self.stage_id, mode=self.mode,
-                    build='c2.27z17_codex', z15=Z15, z16=Z16, stage_lane=self.task.lane, no_lidar_obstacles=NOLIDAR,
+                    build='c2.27z20_codex', station=self.z20_station, station_from=self.z20_origin,
+                    station_stop=self.z20_receipt, z15=Z15, z16=Z16, z18=Z18, west19=Z19_WEST, north19=Z19_NORTH, stage_lane=self.task.lane, no_lidar_obstacles=NOLIDAR,
                     odom_age_s=round(now-self.seen.get('odom', now), 3),
                     scan_age_s=round(now-self.seen.get('scan', now), 3),
                     line_confirmed=self.mark.line is not None, released=self.released is not None,
@@ -348,6 +382,8 @@ class Coordinator:
         if self.n.odom.latest is None or (self.trip is None and (self.board_odom is None or now-self.reset_at<1.)):
             return 'waiting for localization'
         if motion:
+            if self.trip and self.z20_station and not -.17 <= now-self.stamp.get('odom',-math.inf) <= .30:
+                return 'stale odometry sample'
             a = self.guard_doc
             if self.require_false:
                 return 'wait for armed=false acknowledgement first'
@@ -368,21 +404,29 @@ class Coordinator:
         self.route.publish(path_msg(pts,'map',self.n.get_clock().now().to_msg()))
 
     def goal(self, msg):
+        self._goal(msg, preview_only=False)
+
+    def _goal(self, msg, *, preview_only):
         self.preview_check = None
         now = self.n.now()
         stamp = stamp_s(msg.header.stamp)
+        stamp_ns = msg.header.stamp.sec*10**9+msg.header.stamp.nanosec
         if stamp <= self.last_goal_stamp or not -.1 <= now-stamp <= 1.5:
-            self.event('reject','old or duplicate goal')
+            self.event('reject','old or duplicate goal',goal_stamp_ns=stamp_ns)
             return
         self.last_goal_stamp = stamp
         if self.trip is not None:
             self.finish('new click while active; wait for stop and click again')
             return
         self.run_id, self.d, self.mode = uuid4().hex, 0., ''
+        self.z20_stamp, self.z20_receipt = stamp_ns, None
+        self.z20_station = self.z20_origin = ''
         try:
             if msg.header.frame_id.strip('/') != 'map':
                 raise ValueError('use RViz Fixed Frame = map')
-            armed = self.guard_doc.get('armed') is True
+            if preview_only and self.guard_doc.get('armed') is not False:
+                raise ValueError('disarm before preview')
+            armed = not preview_only and self.guard_doc.get('armed') is True
             issue = self.health(now, armed)
             if issue:
                 raise ValueError(issue)
@@ -390,18 +434,49 @@ class Coordinator:
                 raise ValueError('place robot at rest first')
             start = compose(self.board_odom, self.n.odom.latest)
             click = pose_of(msg.pose)
-            target = compose(BOARD, click)
+            raw_target = target = compose(BOARD, click)
+            measured = start
+            if Z20:
+                if reserved_bay(target,BAYS):
+                    raise ValueError('D1-D4 are departure bays only. Choose S1-S12.')
+                self.z20_station, target = identify(self.g, raw_target)
+                self.z20_origin, _ = identify(self.g, start, departure=True)
+                if self.z20_station and self.z20_station == self.z20_origin:
+                    if not near_terminal(start,target,self.z20_station):
+                        raise ValueError('already near this stop, centre the robot and re-localize')
+                    self.show(None)
+                    self.event('arrived' if armed else 'preview',
+                               self.z20_station+' already here, no motion',
+                               station=self.z20_station, start=start, goal=target, click=click,
+                               route=[], no_motion=True, error_m=math.dist(start[:2],target[:2]))
+                    return
             park, bay = (), None
             if PARK:
                 park, bay, start = self.c227z_depot(start)
-            trip = plan(self.g, start, target, retry_left=bool(self.n.left_stop.proof))
+            if bay:
+                self.z20_origin = bay
+            try:
+                trip = plan(self.g, start, target, retry_left=bool(self.n.left_stop.proof))
+            except ValueError as exc:
+                why = str(exc)
+                if self.z20_station and self.z20_origin in ('S3','S10') and (
+                        'too close to crossing' in why or 'before turn stop line' in why):
+                    raise ValueError(f'{self.z20_origin} too close to line. Disarm, place 2-3 cm upstream of station centre and relocalize.') from exc
+                if self.z20_station and self.z20_origin=='S9' and 'straight after bend' in why:
+                    raise ValueError('S9 is in the bend. Disarm, align on the bottom straight at S9 and relocalize.') from exc
+                raise
             self.show(trip)
             label = ' -> '.join(f'{s.kind}/{s.lane}' for s in trip.sections)
             if park:
                 label = f'park/{bay} exit -> ' + label
             text = (f'{trip.path.length:.2f} m | {label} | '
-                    f'snap {100*math.dist(target[:2],trip.goal[:2]):.1f} cm')
-            details = dict(start=start, goal=trip.goal, click=click,
+                    f'snap {100*math.dist(raw_target[:2],trip.goal[:2]):.1f} cm')
+            if self.z20_station:
+                if park:
+                    text = 'road only '+text
+                text = f'z20 {self.z20_origin or "road"} -> {self.z20_station} | '+text
+            details = dict(start=start, goal=trip.goal, click=click, measured_start=measured,
+                           station=self.z20_station, station_from=self.z20_origin,
                            route=[vars_from_section(s) for s in trip.sections])
             if not armed:
                 if trip.sections and trip.sections[0].kind == 'VLC':
@@ -428,9 +503,16 @@ class Coordinator:
                 self.bl_corner = None
             self.turn_windows = turn_windows(inverse(self.board_odom)) if Z15 else {}
             self.z15_retry = self.z15_outlet = None
+            self.north_token = self.north_retry = None
             self.coast = self.best_path = self.keep = self.vlc_retry = None
             self.retry_n = 0
-            self.trip = instructions(trip,self.g,inverse(self.board_odom),target)
+            self.trip = instructions(trip,self.g,inverse(self.board_odom),raw_target)
+            self.z20_windows = {}
+            if self.z20_station and Z15:
+                inv = inverse(self.board_odom)
+                self.z20_windows = {k:compose(inv,p) for k,p in ENTRY_WINDOWS.items()}
+                if self.z20_origin == 'S1':
+                    self.turn_windows[WEST_MERGE] = compose(inv,WEST_WINDOW)
             if park:
                 self.trip = replace(self.trip, actions=(Action('park', bay),)+self.trip.actions,
                                     park=park)
@@ -467,6 +549,32 @@ class Coordinator:
         # Never let a previous turn, goal or retry seed a new turn.
         key = self.task.lane
         prev = self.trip.actions[self.index-1].lane if self.index else None
+        self.z19_west = (Z19_WEST and kind == 'V2L' and key == 'x_w_n' and prev == WEST
+                         and self.trip.actions[0].lane == 'D2')
+        self.z19_north = (Z19_NORTH and kind == 'V2L' and key == 'x_n_e' and prev == 'turn_top_to_n'
+                          and self.index >= 2 and self.trip.actions[self.index-2].lane == 'tl_in')
+        self.z19_delay = self.z19_reported = False
+        self.z20_short_axis = None
+        if (self.z20_station and self.index == 0 and kind in TURN and
+                (self.z20_origin,key) in (('S6','x_n_e'),('S6','x_n_w'),('S10','x_e_n'))):
+            from short_right_z20 import Approach
+            self.z20_short_axis = Approach(self.stage_id, now)
+        self.z20_west = bool(self.z20_station and kind == 'V2L' and key == 'x_w_n'
+                             and (prev == WEST or self.index == 0))
+        self.north = None
+        nxt = self.trip.actions[self.index+1] if self.index+1 < len(self.trip.actions) else None
+        if Z18 and self.axis_yaw is not None:
+            south = wrap(self.axis_yaw-QUARTER)
+            if (key == 'turn_top_to_n' and kind == 'enter' and nxt
+                    and nxt.kind == 'V2L' and nxt.lane == 'x_n_e'
+                    and abs(wrap(self.stage_yaw-self.axis_yaw)) <= math.radians(26)):
+                self.north = NorthEntry(self.stage_id, now, south)
+            elif (self.z20_station and self.z20_origin == 'S6' and self.index == 0
+                  and kind == 'V2L' and key == 'x_n_e' and abs(wrap(self.stage_yaw-south)) <= math.radians(20)):
+                self.north = NorthEntry(self.stage_id, now, south)
+            elif (kind == 'V2L' and key == 'x_n_e' and prev == 'turn_top_to_n'
+                  and self.north_token == self.index):
+                self.north = NorthEntry(self.stage_id, now, south)
         self.rt = None
         self.z15_join = None
         self.z15_straight = Z15 and key == 'x_w_e' and prev == WEST
@@ -475,9 +583,32 @@ class Coordinator:
             self.rt = RightTurn(key, self.turn_windows[key], self.stage_id, now)
         elif self.z15_bottom:
             self.rt = RightTurn('bottom', self.turn_windows[BL], self.stage_id, now)
+        self.east_start = (EastStart() if Z18 and self.index == 0 and self.rt
+                           and kind == 'merge' and self.rt.key == EAST
+                           and -.25 <= self.rt.position(self.n.odom.latest)[0] <= -.06
+                           else None)
         if Z15 and (self.rt or self.z15_straight or prev in self.turn_windows):
             self.best_path = self.keep = self.coast = None
         self.z15_cap = math.inf
+        self.z20_paint = self.z20_in = None
+        self.z20_station_line = self.z20_entry_lock = self.z20_tangent = None
+        self.z20_near_cap = math.inf
+        self.z20_eyes = self.z20_receipt = None
+        self.z20_end = None
+        self.z20_seen = None
+        self.z20_stop_confirm = False
+        if self.z20_station:
+            # No crossing may revive a camera arc collected before the intersection.
+            if kind in TURN or (self.index and self.trip.actions[self.index-1].kind in TURN):
+                self.best_path = self.keep = self.coast = None
+            if (self.index == 0 and self.z20_origin in ('S1','S3','S4') and kind == 'merge'
+                    and self.rt and key in MERGE_KEYS and -.335 < self.rt.position(self.n.odom.latest)[0] < -.035):
+                self.z20_paint = StationPaint(self.rt)
+            if (self.index == 0 and self.z20_origin in ('S5','S7') and kind == 'enter'
+                    and key in self.z20_windows):
+                self.z20_in = StationPaint(RightTurn(key, self.z20_windows[key], self.stage_id, now))
+            if (kind == 'finish' or (kind == 'straight' and self.index == len(self.trip.actions)-1)):
+                self.z20_end = EndPaint(self.z20_station,self.trip.goal,self.stage_id,now)
         self.v = 0.
         self.n.pending_goal_id = self.stage_id
         self.n.last = None
@@ -518,6 +649,11 @@ class Coordinator:
             direction = 'left' if self.task.side > 0 else 'right'
             lc._Listener.get().goal_ref = (self.stage_id, direction)
         doc = as_msg(cmd='start',scenario=self.mode,goal_id=self.stage_id,
+                     z18_north=self.north is not None, z19_west=self.z19_west, z20_west=self.z20_west,
+                     z20_short=self.z20_short_axis is not None,
+                     z20_outlet=bool(self.z20_station in ('S6','S10') and kind == 'enter'
+                                     and self.index == len(self.trip.actions)-1),
+                     z20_bar=bool(self.z20_paint or (self.z20_end and self.z20_end.reference)),
                      sw_left=self.task.lane=='x_n_e')
         self.n.pending = MissionCommand('start', name=self.mode)
         self.vision.publish(doc)
@@ -566,7 +702,9 @@ class Coordinator:
         self.trip = self.task = None
         self.event('arrived' if arrived else 'abort',
                    f'{reason} | odom goal {100*err:.1f} cm, click {100*click:.1f} cm',
-                   pose_odom=pose, error_m=err, click_error_m=click)
+                   pose_odom=pose, error_m=err, click_error_m=click,
+                   station=self.z20_station, station_from=self.z20_origin,
+                   station_stop=self.z20_receipt)
         self.mode = ''
         self.v = 0.
 
@@ -574,6 +712,8 @@ class Coordinator:
         """c2.27x: no camera path now. Keep driving on the last good camera path
         of this run (odometry frame), extended by its own end curvature."""
         b = getattr(self, 'best_path', None)
+        if self.z20_station and b and b[2] < self.stage_start:
+            return None
         if self.rt and b and (s.t-b[2] > 3.0 or self.d-self.z15_best_d > .085
                               or not forward(b[1], s.odom)):
             return None
@@ -643,8 +783,11 @@ class Coordinator:
         lane_y = .138
         r = .15 if ys > .48 else .12
         r1 = min(r, sg*(AISLE_X-xs))
+        if self.z20_station and bay in ('D3','D4') and ys-r1-lane_y < .10:
+            # Allocate the 2nd arc its minimum before drawing the 1st.
+            r1 = min(r1, ys-lane_y-.10)
         r2 = min(r, ys-r1-lane_y)
-        if r1 < .10 or r2 < .10:
+        if min(r1,r2) < .10-1e-9:
             raise ValueError(f'park {bay}: no room for the exit arcs (r1={r1:.3f}, r2={r2:.3f} m)')
         x1 = AISLE_X - sg*r1
         pts = [(xs, ys), (x1, ys)]
@@ -778,6 +921,15 @@ class Coordinator:
         to its end; a new fit within 6 cm of it refreshes it."""
         lock = getattr(self, 'gfit_lock', None)
         fresh = self.guide_fit(s, dt, build_only=True)
+        if (fresh is None and self.z20_in and self.z20_entry_lock
+                and (lock is None or lock[0] != self.stage_id)):
+            stamp,point = self.z20_entry_lock
+            room, side = apply(inverse(s.odom), point)
+            heading = self.z20_in.rt.ref[2]
+            if (0 <= s.t-stamp <= .45 and .015 < room < .29 and abs(side)<.046
+                    and abs(wrap(heading-s.odom[2])) <= .21):
+                fresh = quarter((*point,heading),.20)
+                self.event('info', 'z20 entry: three fresh frames of the outer guide')
         if fresh is not None:
             if lock is None or lock[0] != self.stage_id:
                 lock = self.gfit_lock = (self.stage_id, fresh)
@@ -790,6 +942,19 @@ class Coordinator:
             return None
         local = Polyline(apply_all(inverse(s.odom), lock[1]))
         at, off = local.project((0., 0.))
+        if self.north is not None:
+            # The final .20 m is pursuit preview. Reaching the stop bar before
+            # V2L sees it would leave no approach distance to confirm the stripe.
+            self.north_token = self.index+1
+            left = local.length-at
+            err = abs(wrap(s.odom[2]-self.north.south))
+            stripe = self.north.observe(s, self.packet)
+            seen = stripe is not None and abs(wrap(s.odom[2]-stripe[2])) <= math.radians(21)
+            if (left <= .302 and abs(off) < .055 and err <= math.radians(24)
+                    and (seen or (left <= .204 and err <= math.radians(14)))):
+                self.event('info', f'z18 north handoff | divider={seen} left={left:.3f} '
+                           f'axis_error={math.degrees(err):.1f} deg')
+                return self.advance(s)
         if local.length - at < .04:
             turned = abs(wrap(s.odom[2] - self.stage_yaw))
             if self.task.kind == 'enter' and math.radians(69) <= turned <= math.radians(112):
@@ -806,15 +971,18 @@ class Coordinator:
                       dict(src='camera_guide_fit', off_m=round(off, 3), left_m=round(local.length, 3)))
         return self.checked(s, out, .035, dt, 'camera_guide_fit')
 
-    def merge_follow(self, s, dt):
+    def merge_follow(self, s, dt, observed_line=None):
         """The camera-confirmed yield line (held in odometry) is
         where the right-turn arc starts; the robot's own stopped position gives the lane
         centre. Drive the lane-centre arc (r 0.2475, 90 deg) and a short straight once."""
         arc = getattr(self, 'marc', None)
         if arc is None or arc[0] != self.stage_id:
-            line = self.mark.line
+            line = self.mark.line if self.mark.line is not None else observed_line
             if line is None:
                 return None
+            if (self.z20_tangent is not None and self.released is not None
+                    and math.dist(self.z20_tangent,line) <= .054):
+                line = self.z20_tangent
             h = s.odom[2]
             ax = getattr(self, 'axis_yaw', None)
             if ax is not None:
@@ -867,6 +1035,8 @@ class Coordinator:
         f = self.packet.get('road') or {}
         t = f.get('ns', 0)*1e-9
         west = self.rt and self.rt.key == WEST
+        if (self.z20_station or self.north is not None) and (f.get('goal_id') != self.stage_id or t < self.stage_start):
+            return None
         if west and not self.rt.frame(f, s.t):
             return None
         if f.get('pose') is None or not 0 <= s.t-t < .4:
@@ -923,6 +1093,10 @@ class Coordinator:
             return None
         # Clockwise (right turn). phi: angle of a circle point seen from the centre.
         target = wrap(self.stage_yaw - math.pi/2 - s.odom[2])   # robot-frame final heading
+        if self.north is not None:
+            # The previous corner can leave a residual yaw when this stage
+            # starts. Keep the circle measured here, correct its exit tangent.
+            target = wrap(self.north.south-s.odom[2])
         phi_end = target + math.pi/2
         phi_r = math.atan2(-cy, -cx)
         path = [(0., 0.)]
@@ -1099,6 +1273,13 @@ class Coordinator:
         stage. Safety faults and a junction turn already under way still end the run."""
         if not RETRY or any(w in reason for w in _SAFETY):
             return None
+        if (self.north is not None and self.task is not None and self.task.lane == 'x_n_e'
+                and getattr(self.n.last, 'state', '') == 'no_lane'
+                and 'mission timeout or no progress' in reason):
+            if self.north_retry is not None and self.d-self.north_retry < .015:
+                self.event('info', 'z18 north: no displacement after fresh camera retry')
+                return None
+            self.north_retry = self.d
         if self.rt or self.z15_straight:
             # A new camera epoch cannot fix wrong-way odometry. Do not
             # repeatedly restore the same failed heading or erase a stop gate.
@@ -1177,6 +1358,9 @@ class Coordinator:
                     self.finish('LiDAR obstacle in front')
                     return stationary('blocked')
             scale = min(1., .08/max(.001,out.v), .68/max(.001,abs(out.w)))
+            if self.z20_station and out.v > 0.:
+                # Slow both wheels together. This preserves the selected visual curvature.
+                scale = min(scale, self.z20_near_cap/out.v)
             return replace(out, v=out.v*scale, w=out.w*scale)
         except Exception as exc:
             held = self.c227w_retry(s, f'{type(exc).__name__}: {exc}')
@@ -1219,6 +1403,8 @@ class Coordinator:
             s = replace(s,stop=None,stop_t=-math.inf)
         final = self.task.kind == 'finish' or (self.index == len(self.trip.actions)-1
                                                and self.trip.ends_on_bend)
+        if self.z20_station and self.station_arrival(s,final):
+            return stationary('arrived')
         if final and self.arrival(s):
             return stationary('arrived')
         if self.task.kind == 'park':
@@ -1227,28 +1413,116 @@ class Coordinator:
             return self.special(s)
         return self.follow(s,dt,final)
 
+    def station_arrival(self,s,final):
+        """The frozen endpoint and camera can STOP, never turn or skip an action."""
+        self.z20_near_cap = math.inf
+        self.z20_stop_confirm = False
+        name = self.z20_station
+        near = short_exit(name,self.task,index=self.index,count=len(self.trip.actions),
+                          goal=self.trip.goal,pose=s.odom,stage_yaw=self.stage_yaw,
+                          travelled=self.d-self.stage_d,released=self.released)
+        through = (self.task.kind == 'straight' and self.z20_end and self.released is not None
+                   and self.d-self.released > .58 and self.hold is not None)
+        if not (final or through or near is not None):
+            return False
+        a,b,h = terminal_error(self.trip.goal,s.odom)
+        if abs(h) < .35 and abs(b)<.18 and -.05 <= a < .085:
+            self.z20_near_cap = .027
+        road = self.packet.get('road') or {}
+        tick = (road.get('ns') or 0)*1e-9
+        image = (road.get('goal_id') == self.stage_id and tick >= self.stage_start
+                 and 0 <= s.t-tick <= .30 and road.get('pose') is not None)
+        lane = observed_exit(s) if s.lane is not None else False
+        if near is not None:
+            # A measured turn can still be pursuing its straight look-ahead
+            # tail when the real station passes the axle. Check two exposures.
+            sample = visual_stamp(s,road,lane,self.stage_start) if image else None
+            if (not sample and image and name in ('S6','S10')):
+                # A longitudinal boundary can be hidden at these two short
+                # exits. Use both perpendicular zebra rows and their stripe
+                # to confirm the heading. This is never a release signal.
+                axis = self.packet.get('z20_outlet')
+                if (axis and axis.get('id') == self.stage_id and axis.get('ns') == road['ns']):
+                    x,y,yaw = compose(inverse(s.odom),tuple(axis['line']))
+                    gap = .245 if name == 'S10' else .2825
+                    if abs(x-gap-a)<.038 and abs(y)<.042 and abs(yaw)<.165:
+                        sample = (tick,'outlet_stripes')
+            if sample:
+                stamp,source = sample
+                if not self.z20_seen or stamp-self.z20_seen[0] >= .033:
+                    cnt = (self.z20_seen[1]+1 if self.z20_seen and stamp-self.z20_seen[0] <= .38
+                           and source == self.z20_seen[2] else 1)
+                    self.z20_seen = (stamp,cnt,source)
+            if (near.ready and image and self.z20_seen and self.z20_seen[1]>=2
+                    and 0 <= s.t-self.z20_seen[0] <= .32):
+                self.z20_receipt = dict(kind='short_exit',along_m=round(near.ahead_m,4),
+                        side_m=round(near.lateral_m,4),yaw_deg=round(near.heading_deg,1),
+                        camera_source=self.z20_seen[2], turn=self.task.lane)
+                self.finish(f'z20 {name} short exit reached | {self.task.lane}',True)
+                return True
+            if not final and a < (-.019 if name=='S10' else -.027):
+                raise ValueError('odometry passed short exit without two camera confirmations '+name)
+        if self.z20_end and self.z20_end.reference:
+            proof = self.z20_end.observe(s,road,lane)
+            if self.z20_end.bad:
+                self.z20_eyes = None
+            elif proof is not None:
+                self.z20_eyes = (s.t,self.d,proof)
+            if self.z20_eyes:
+                when,d,e = self.z20_eyes
+                # The S3 stripe leaves the near field. Carry only the range,
+                # within this final stage and a strictly bounded displacement.
+                age, travel = s.t-when, self.d-d
+                if (0 <= age <= (4.5 if name=='S3' else 1.15)
+                        and 0 <= travel <= (.105 if name=='S3' else .035)
+                        and abs(h)<=math.radians(14) and abs(b)<.182 and image):
+                    err = e['along_m']-travel
+                    if .017 < err <= .075 and age <= .35 and abs(b)<.09 and a<.045:
+                        # Never extend motion beyond an odometry stop to chase a marker.
+                        if a<=.015 and err-a>.030:
+                            raise ValueError('conflicting odometry and camera range at '+name)
+                        if a>.015 and abs(a-err)<.050:
+                            self.z20_stop_confirm = True
+                    if -.035 <= err < .080:
+                        self.z20_near_cap = min(self.z20_near_cap,.028)
+                    if (-.012 if name=='S3' else -.016) <= err <= (.012 if name=='S4' else .017) and abs(a-err)<=.095:
+                        self.z20_receipt = dict(e,range_now_m=round(err,4),
+                                               range_age_s=round(age,3), travel_m=round(travel,3))
+                        self.finish(f"z20 {name} visual stop | {e['kind']} | range error {err*100:+.1f} cm", True)
+                        return True
+        return False
+
     def arrival(self,s):
         # Odom-frame goal is a stop condition only, never a lookahead point.
         dest = self.trip.goal
         dist = math.dist(s.odom[:2],dest[:2])
         yaw = abs(wrap(s.odom[2]-dest[2]))
         self.nearest = min(self.nearest,dist)
-        if dist <= .042 and yaw < math.radians(28):
+        station = self.z20_station
+        # S4 is just beyond the crossing. Leave room for the rear to clear it.
+        if self.z20_stop_confirm:
+            return False
+        minimum = {'S3':-.015,'S10':-.025}.get(station,-.048)
+        if (dist <= (.017 if station=='S4' else .042) and yaw < math.radians(28)
+                and (not station or terminal_error(dest,s.odom)[0] >= minimum)):
             self.finish('odometry target reached',True)
             return True
         # lc2.22: vision holds the lane centre, so the click may sit a few cm to the side.
         gc, gs = math.cos(dest[2]), math.sin(dest[2])
         ex, ey = dest[0]-s.odom[0], dest[1]-s.odom[1]
         ahead, side = ex*gc+ey*gs, abs(-ex*gs+ey*gc)
-        if ahead <= .02 and side <= .09 and yaw < math.radians(28):
+        if (ahead <= (.015 if station=='S4' else .02) and side <= .09 and yaw < math.radians(28)
+                and (not station or (ahead >= minimum and dist <= .095))):
             self.finish(f'odometry target reached along lane (side {side*100:.1f} cm)',True)
             return True
-        if side <= .09 and ahead > .02:
+        if side <= .09 and ahead > (.015 if station=='S4' else .02):
             return False
+        if station and (ahead < -.085 or station in ('S3','S10') and ahead < minimum):
+            raise ValueError('passed goal without odometry or endpoint confirmation')
         if dist-self.nearest > (.022 if self.nearest < .22 else .075):
             raise ValueError('passed goal without odometry confirmation')
-        if dist < .019:
-            raise ValueError('at goal station but heading unconfirmed')
+        if dist < (.016 if station=='S4' else .019):
+            raise ValueError('at odometry goal station but heading unconfirmed' if station else 'at goal station but heading unconfirmed')
         return False
 
     def special(self,s):
@@ -1269,24 +1543,72 @@ class Coordinator:
             if (not brain.junction.passed and brain.junction.path is None and
                     self.d-self.stage_d > TURN_APPROACH_M):
                 raise ValueError('no confirmed junction entry on short approach')
+        divider = None
         if self.mode == 'V2L':
             brain.z15_west = Z15 and task.lane == 'x_w_n'
+            brain.z20_west = self.z20_west
+            brain.z19_west = self.z19_west
+            brain.z19_north = self.z19_north
             brain.west_approach = self.west_approach
+            if self.north is not None:
+                s, divider = self.north.approach(s, self.packet, brain)
+        axis = None
+        if self.z20_short_axis is not None and divider is None:
+            s,axis = self.z20_short_axis.apply(s,self.packet,brain)
+            if axis and self.hold is None:
+                self.hold = axis
         out = brain.step(s)
+        if axis and out.v > 0 and not out.estop and out.info.get('src') == 'edge':
+            brain.v = min(brain.v,.035)
+            out = replace(out,v=min(out.v,.035),info=dict(out.info,z20_short_tangent=True))
+            if not self.z20_short_axis.noted:
+                self.z20_short_axis.noted = True
+                self.event('info','z20 short approach confirmed by bar and two zebra rows')
         if out.estop or out.state=='turn_locked' or out.info.get('requires_new_goal'):
             return out
+        if (self.z20_west and not self.z19_reported
+                and (out.info.get('measured_support') or {}).get('source') == 'z20_west_rows'):
+            self.z19_reported = True
+            self.event('info', 'z20 west: approach row rechecked on current paint')
+        if (self.z19_west and not self.z19_reported
+                and (out.info.get('measured_support') or {}).get('source') == 'z19_approach_rechecked'):
+            self.z19_reported = True
+            self.event('info','z19 west: approach curve matched to current paint')
         if self.west_approach is not None and out.info.get('z16_guided'):
             if not self.west_noted:
                 self.west_noted = True
                 self.event('info', f"z16 west_camera_approach | {out.info['z16_support']}")
         elif turn and TURN_HOLD and not brain.junction.passed and out.v > 0:
-            out = self.turn_approach(s, out)
+            if divider is not None and out.info.get('src') == 'edge':
+                if not self.north.noted:
+                    self.event('info', 'z18 north: fresh yellow divider to LK5')
+                    self.north.noted = True
+                self.hold = divider
+                brain.v = min(brain.v, .035)
+                out = replace(out, v=min(out.v,.035), info=dict(out.info,z18_divider=True))
+            if divider is None or 'left_approach' not in out.info:
+                out = self.turn_approach(s, out)
         if turn:
             confirmed = self.n.junction_status().get('outlet_confirmed') is True
             yaw = wrap(s.odom[2]-self.stage_yaw)*(1 if self.mode=='V2L' else -1)
             ready = confirmed and math.radians(60) <= yaw <= math.radians(118)
+            aligned = math.radians(70) <= yaw <= math.radians(111)
+            if self.z19_north and not ready and TURN_EXIT and brain.junction.passed:
+                if out.info.get('z19_defer') and not self.z19_delay:
+                    self.z19_delay = True
+                    self.event('info', 'z19 north: retain observed arc, exit offset too large')
+                progress = out.info.get('turn_progress_deg')
+                # The stage began upstream, sometimes 14 degrees before alignment.
+                # For a deferred, off-centre exit use the crossing's own start.
+                if self.z19_delay and progress is not None and progress < 80:
+                    aligned = False
+                elif (self.z19_delay and progress is not None and self.axis_yaw is not None
+                        and out.info.get('src') == 'guide_predict'
+                        and 80 <= progress <= 100 and abs(progress-math.degrees(yaw)) <= 20
+                        and abs(wrap(s.odom[2]-self.axis_yaw)) <= math.radians(10)):
+                    aligned = True
             if (not ready and TURN_EXIT and brain.junction.passed
-                    and self.exit_seen(s, math.radians(70) <= yaw <= math.radians(111))):
+                    and self.exit_seen(s, aligned)):
                 ready = True  # lc2.25 F: outlet lane boundary seen twice by the camera
                 self.event('info', f'turn outlet confirmed by camera lane at {math.degrees(yaw):.0f} deg')
             if not ready and (out.state=='arrived' or yaw>math.radians(118)):
@@ -1404,6 +1726,32 @@ class Coordinator:
         self.dash_stamp = -math.inf
         return pts, t
 
+    def station_merge(self,s):
+        """Confirm an otherwise too-short approach from separate frames in this stage."""
+        frame = self.packet.get('road') or {}
+        point = self.z20_paint.observe(s,frame)
+        # Prefer an actual stripe and the existing curb-based stop.
+        if point is None or self.rt.arc is not None:
+            return
+        x,y,h = self.rt.position(s.odom)
+        dx,dy = apply(inverse(s.odom),point)
+        if abs(h) > math.radians(13) or not .055 < dx <= .30 or abs(dy)>.058:
+            return
+        if self.mark.seen:
+            raw = self.mark.seen[-1][0]
+            if math.dist(raw,point) > .040:
+                self.z20_paint.why = 'paint conflicts with visible bar'
+                return
+            # In the 3-view fallback, prefer the measured stripe range.
+            point = raw
+        self.mark.line = point
+        # The detected yield stripe is 20 mm before the geometric tangent.
+        # Stop on the stripe. Anchor only the following arc at the measured tangent.
+        self.z20_tangent = self.z20_paint.tangent
+        self.z20_station_line = (s.t,self.d,(*s.odom[:2],self.rt.ref[2]))
+        self.event('info', f'z20 {self.z20_origin} merge {self.z20_paint.source} | '
+                           f'yield {100*dx:.1f} cm, normal stop and release')
+
     def gate_cap(self,s):
         """Through / yield stops use a camera stripe held in odometry."""
         if self.released is not None:
@@ -1413,8 +1761,18 @@ class Coordinator:
             x,y = apply(inverse(s.odom),s.stop)
             if 0. < x < .65 and abs(y)<.08:
                 self.mark.add(s.stop,s.odom[:2])
+        if self.z20_paint is not None and self.mark.line is None:
+            self.station_merge(s)
+            # At S3 the painted stripe can already be under the camera. Give
+            # the independent captures time to confirm a row without creeping.
+            x = self.rt.position(s.odom)[0]
+            if self.mark.line is None and not self.rt.arc and (
+                    s.t-self.stage_start < .40 or (x > -.147 and s.t-self.stage_start < 1.05)):
+                return 0.
         if self.mark.line is None:
-            if (self.rt and self.rt.key in MERGES and self.rt.arc
+            if self.east_start is not None and not self.rt.arc:
+                self.east_start.observe(self.rt, s, self.packet.get('road') or {}, self.mark)
+            if (self.rt and self.rt.key in MERGE_KEYS and self.rt.arc
                     and self.rt.arc[3] == 'curb'):
                 # The right curb starts turning at the yield. If the stripe
                 # disappeared, stop at the measured tangent before release.
@@ -1534,6 +1892,9 @@ class Coordinator:
             if moved is not None:
                 return moved
         if self.wait_since is None:
+            paint = self.z20_paint or self.z20_in
+            if paint:
+                why += ' | station: '+paint.why
             self.event('info','vision_wait | '+why)
             self.wait_since = s.t
         if s.t-self.wait_since > WAIT_S:  # lc2.24 (lc2.18: 5.0)
@@ -1801,7 +2162,7 @@ class Coordinator:
     def z15_on_approach(self, s):
         rt = self.rt
         x, _, _ = rt.position(s.odom)
-        if rt.key in MERGES:
+        if rt.key in MERGE_KEYS:
             return self.released is None
         if rt.key == BL:
             return not rt.near
@@ -1866,9 +2227,9 @@ class Coordinator:
         if self.z15_on_approach(s):
             rt.observe_line(s, self.d)
         road = self.packet.get('road') or {}
-        if rt.key != 'bottom' and (rt.key not in MERGES or self.mark.line is None):
+        if rt.key != 'bottom' and (rt.key not in MERGE_KEYS or self.mark.line is None):
             rt.curb(s, road, self.d)
-        if rt.key in MERGES:
+        if rt.key in MERGE_KEYS:
             if self.mark.line is not None:
                 rt.arc = None  # prefer the yield line observed on this approach
             if self.released is not None:
@@ -1876,6 +2237,22 @@ class Coordinator:
                     held = self.merge_follow(s, dt)
                     if held is not None:
                         return s, held
+                elif MERGEARC and self.east_start is not None:
+                    arc = getattr(self, 'marc', None)
+                    active = arc is not None and arc[0] == self.stage_id
+                    if active or not rt.arc:
+                        if not active:
+                            self.east_start.observe(rt, s, road, self.mark)
+                        line = self.east_start.recent(s)
+                        if active or line is not None:
+                            if not active:
+                                self.event('info', 'z18 east: yield sighting confirmed by near row')
+                            held = self.merge_follow(s, dt, observed_line=line)
+                            if held is not None:
+                                return s, held
+                        elif 'z18_east' not in rt.noted:
+                            rt.noted.add('z18_east')
+                            self.event('info', 'z18 east: '+self.east_start.why)
             else:
                 gap = apply(inverse(s.odom), self.mark.line)[0] if self.mark.line is not None else -x
                 # The yield stripe controls speed. It is never a steering edge.
@@ -1883,6 +2260,18 @@ class Coordinator:
                     line = rt.tangent(s, self.d)
                     if line:
                         return s, self.z15_track(s, line, 'camera_yield_approach', .035)
+                if self.z20_paint and self.mark.line is not None:
+                    # A measured transverse band is a range marker, never a steering edge.
+                    # Stay parallel to the incoming axis until the original gate stops us.
+                    spot = self.z20_station_line
+                    if spot is not None:
+                        stamp, distance, pose = spot
+                        rx, ry, dh = compose(inverse(pose),s.odom)
+                        if (0 <= s.t-stamp <= 7.5 and self.d-distance <= .19
+                                and -.025 <= rx <= .19 and abs(ry)<.043 and abs(dh)<.23
+                                and .105 < gap <= .30):
+                            line = apply_all(pose,[(rx+i*.03,0.) for i in range(-1,10)])
+                            return s, self.z15_track(s,line,'camera_station_approach',.025)
                 return s, None
         if rt.key in (BR, BL):
             rt.corner(s, road, self.d)
@@ -1934,7 +2323,7 @@ class Coordinator:
                 x, y, _ = self.rt.position(s.odom)
                 aligned = (abs(yaw-QUARTER) < math.radians(12)
                            and abs(x-.2475) < .12 and y < -.095
-                           and (self.rt.key not in MERGES or self.released is not None))
+                           and (self.rt.key not in MERGE_KEYS or self.released is not None))
                 if self.rt.arc:
                     aligned = False  # hand off the measured tangent in z15_arc
             if self.exit_seen(s,aligned) and not final:
@@ -2047,6 +2436,13 @@ class Coordinator:
         # the fresh V6 lane or camera road edge, including on the outside loop.
         first = self.index == 0 or (
             self.index == 1 and self.trip.actions[0].kind == 'VLC')
+        entry_path = getattr(self,'gfit_lock',None)
+        if self.z20_in and (not entry_path or entry_path[0] != self.stage_id):
+            point = self.z20_in.observe(s,self.packet.get('road') or {})
+            if point is not None:
+                self.z20_entry_lock = (self.z20_in.stamp,point)
+            elif self.z20_entry_lock and s.t-self.z20_entry_lock[0] > .45:
+                self.z20_entry_lock = None
         if kind in ('enter','merge') and GUIDE_LINKS:
             road = self.packet.get('road')
             if road and 'dash_len' in road and not road.get('guide_only'):
@@ -2082,7 +2478,9 @@ class Coordinator:
         if kind == 'enter' and GUIDE_LINKS and extra:
             self.enter_arc_seen = self.stage_id  # c2.27z9: existing arc found -> existing method only
         if (kind == 'enter' and GUIDE_LINKS and GUIDEFIT and not extra and not self.rt
-                and getattr(self, 'enter_arc_seen', None) != self.stage_id):
+                and (getattr(self, 'enter_arc_seen', None) != self.stage_id
+                     or (self.z20_in and self.z20_entry_lock and s.t-self.z20_entry_lock[0] <= .45)
+                     or (self.z20_in and entry_path and entry_path[0] == self.stage_id))):
             fitted = self.guide_follow(s, dt)  # c2.27z10
             if fitted is not None:
                 return fitted

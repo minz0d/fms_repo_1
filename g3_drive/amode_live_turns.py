@@ -412,6 +412,7 @@ class _CameraSide:
         self.node.create_subscription(String, '/amode/g3_vision_event', self._mission, 10)
         self.phase_info = ('', -math.inf)
         self.road_id = None
+        self.north_id = None
         self.road_control = (None, (), '', -math.inf)
         self.control_hint = ('', -math.inf)
         self.approved = ((), -math.inf)
@@ -445,6 +446,18 @@ class _CameraSide:
             command = json.loads(m.data)
             cmd = command.get('cmd')
             if cmd in ('start', 'stop', 'cancel', 'resume'):
+                self.z20_outlet_id = (command.get('goal_id') if cmd == 'start'
+                                      and command.get('z20_outlet') is True else None)
+                self.z20_short_id = (command.get('goal_id') if cmd == 'start'
+                                     and command.get('z20_short') is True else None)
+                self.z20_bar_id = (command.get('goal_id') if cmd == 'start'
+                                   and command.get('z20_bar') is True else None)
+                self.z20_west_id = (command.get('goal_id') if cmd == 'start'
+                                    and command.get('z20_west') is True else None)
+                self.z19_west_id = (command.get('goal_id') if cmd == 'start'
+                                    and command.get('z19_west') is True else None)
+                self.north_id = (command.get('goal_id') if cmd == 'start'
+                                 and command.get('z18_north') is True else None)
                 self.road_id = (command.get('goal_id') if cmd == 'start'
                                 and command.get('scenario') == 'G3' else None)
                 ident = command.get('goal_id') if cmd == 'start' and command.get('scenario') == 'V2R' else None
@@ -571,6 +584,13 @@ class _CameraSide:
         out = {'seq': seq, 'frame_time_ns': frame_time_ns, 't': frame_time_ns * 1e-9,
                'n_pts': int(len(pts)), 'left_lost': True, 'right_lost': True}
         ident, ns, capture = road_capture
+        north = self.north_id
+        if (north and north in (ident, self.left_goal_id) and capture
+                and -.05 <= (frame_time_ns-ns)*1e-9 <= .30):
+            from north_entry_z18 import divider
+            strip = divider(self.finder, img)
+            if strip is not None and north == self.north_id:
+                out['north_divider'] = dict(id=north, ns=ns, pose=capture, strip=strip)
         if ident and ident == self.road_id and capture and -.05 <= (frame_time_ns-ns)*1e-9 <= .35:
             import link_paint
             live, _ = _r6_live_half(.65)
@@ -582,6 +602,18 @@ class _CameraSide:
                                dashes=self.finder.dash_shapes[:80],
                                dash_len=self.finder.dash_len[:80],
                                dash_round=self.finder.dash_round[:80])
+            if ident == getattr(self,'z20_outlet_id',None) and pose_fresh:
+                try:
+                    from short_right_z20 import tangent
+                    out['z20_outlet'] = tangent(self.finder,capture,ns,ident)
+                except (ArithmeticError,ValueError,TypeError,AttributeError,IndexError,RuntimeError) as exc:
+                    out['z20_outlet_reason'] = type(exc).__name__
+            if ident == getattr(self,'z20_bar_id',None) and pose_fresh:
+                from station_bar_z20 import stripe
+                try:
+                    out['road']['station_bar'] = stripe(self.finder)
+                except (IndexError,ValueError,TypeError,ArithmeticError):
+                    out['road']['station_bar'] = None
         x, y, th = pose
         c, s = math.cos(th), math.sin(th)
         now = time.monotonic()
@@ -593,6 +625,24 @@ class _CameraSide:
             left_goal = self.left_goal_id if is_left else None
             if is_left and frame_time_ns >= start_ns:
                 out['left_goal_id'] = left_goal
+                if (left_goal and left_goal == getattr(self,'z19_west_id',None)
+                        and pose_fresh and capture is not None and ns >= start_ns
+                        and -.05 <= (frame_time_ns-ns)*1e-9 <= .30):
+                    from left_z19 import spots
+                    try:
+                        out['z19_spots'] = spots(self.finder, capture)
+                        out['z19_capture'] = ns
+                    except (ValueError, TypeError, ArithmeticError, self.finder.cv2.error):
+                        out['z19_spots'] = []
+                if (left_goal and left_goal == getattr(self,'z20_west_id',None)
+                        and pose_fresh and capture is not None and ns >= start_ns
+                        and -.05 <= (frame_time_ns-ns)*1e-9 <= .30):
+                    from west_rows_z20 import west_spots
+                    try:
+                        out['z20_west_spots'] = west_spots(self.finder, capture)
+                        out['z19_capture'] = ns
+                    except (ValueError, TypeError, ArithmeticError, self.finder.cv2.error):
+                        out['z20_west_spots'] = []
             if self.processed_run != epoch:
                 self.inner_tracker = InnerDashTracker(_r6_set_half('camera'))
                 self.support.reset()
@@ -631,6 +681,25 @@ class _CameraSide:
             out['right_reason'] = self.right_curb.reason
             if curb is not None and self.right_epoch == right_epoch:
                 out['right'], out['right_lost'] = curb, False
+        short_id = getattr(self, 'z20_short_id', None)
+        if (short_id and short_id in (right_epoch[0],self.left_goal_id)
+                and pose_fresh and capture and not crossing and -.05 <= (frame_time_ns-ns)*1e-9 <= .30):
+            try:
+                from short_right_z20 import ShortRight, tangent
+                axis = tangent(self.finder,capture,ns,short_id)
+                if axis and self.z20_short_id == short_id:
+                    out['z20_tangent'] = axis
+                if (short_id == right_epoch[0] and ns >= right_epoch[1]
+                        and self.right_epoch == right_epoch):
+                    if not hasattr(self,'short_right'):
+                        self.short_right = ShortRight()
+                    survey = self.short_right.observe(right_epoch,self.finder,.0975,capture,
+                                                      seq,ns*1e-9,crossing)
+                    out['z20_right_reason'] = self.short_right.reason
+                    if survey and survey['rail_confirmed'] and self.right_epoch == right_epoch:
+                        out['z20_right_survey'] = survey
+            except (ValueError,TypeError,AttributeError,IndexError,ArithmeticError,RuntimeError) as exc:
+                out['z20_right_reason'] = 'short survey unavailable: '+type(exc).__name__
         # Legacy right-turn scenarios still use their original dashed guide.
         for name, side in (() if right_epoch[0] or ident else (('right', -1.0),)):
             tr = self.tracks.get(name)
@@ -913,6 +982,12 @@ class _BrainSide:
         # cannot renew the blind travel budget at a new, unrelated robot pose.
         if isinstance(ns, int) and ns >= self.left_not_before and (old is None or ns > old[1].get('frame_time_ns', 0)):
             self.inner_packet = (now, d)
+            extra = d.get('z20_right_survey')
+            if (self.right_goal and d.get('right_goal') == self.right_goal and isinstance(extra,dict)
+                    and extra.get('right_goal') == self.right_goal and extra.get('rail_confirmed') is True
+                    and extra.get('z20_outlet_to') and extra.get('seq') == d.get('seq')
+                    and self.left_not_before <= extra['t']*1e9 and 0 <= time.time()-extra['t'] <= .4):
+                self.right_surveys.append(extra)
         for k in ('right',):
             g = d.get(k)
             if g and (g.get('right_goal') != self.right_goal or
@@ -1261,7 +1336,7 @@ def _left3_fit(inner, tangents, entry_yaw, half_width):
                      0., entry_yaw, (0, 1, 2))
 
 
-def _measured_left_route(pose, entry_yaw, guide, prior, half_width):
+def _measured_left_route(pose, entry_yaw, guide, prior, half_width, west=None):
     """Fit only the current confirmed inner row, before any centre interpolation.
 
     Return the validated join and its separate finite prediction. An old support
@@ -1278,11 +1353,20 @@ def _measured_left_route(pose, entry_yaw, guide, prior, half_width):
             return None, 'c2.27x: 2 inner marks do not form a left arc'
         fit, inner = got
         _log(f'c2.27x left: 2 inner marks + dash direction, r={fit.radius:.3f} m')
+    short_west = False
     if fit is None and LEFT3 and len(inner) == 3:
         fit = _left3_fit(inner, tangents, entry_yaw, half_width)
-        if fit is None:
+        if west is not None and prior is None and (
+                fit is None or fit.start_yaw < entry_yaw-math.radians(4)
+                or fit.end_yaw > entry_yaw+math.pi/2):
+            fit, detail = west.observe(guide, entry_yaw, half_width, pose)
+            if fit is None:
+                return None, 'z18 west3: '+detail
+            short_west = True
+        elif fit is None:
             return None, 'c2.27v: 3 inner marks, waiting for 3 matching frames'
-        _log(f'c2.27v left: 3 inner marks repeated over 3 frames, r={fit.radius:.3f} m')
+        else:
+            _log(f'c2.27v left: 3 inner marks repeated over 3 frames, r={fit.radius:.3f} m')
     if fit is None:
         return None, 'waiting for a stable bend from current inner marks'
     target = entry_yaw + math.pi/2
@@ -1293,11 +1377,18 @@ def _measured_left_route(pose, entry_yaw, guide, prior, half_width):
         # Do not route backwards to a point on the approach straight.
         if entry_yaw - math.radians(4) <= yaw <= target:
             knots.append((*fit.point(yaw), yaw))
+    if short_west and len(knots) == 2:
+        # One mark straddles the entry or exit. Keep both forward observations
+        # and interpolate only inside their measured arc, never behind entry.
+        mid = (knots[0][2]+knots[1][2])/2
+        knots.insert(1, (*fit.point(mid), mid))
     if len(knots) < 3:
+        if short_west:
+            return None, f'z18 west3: only {len(knots)} forward marks'
         return None, 'insufficient inner marks on the forward bend'
     measured, why = guide_route(pose, knots, prior, half_width)
     if measured is None:
-        return None, why
+        return None, ('z18 west3: '+why if short_west else why)
     end_yaw = knots[-1][2]
     if (math.dist(measured[-1], knots[-1][:2]) > .001
             or abs(_wrap(_r5_heading(measured, -2, -1)-end_yaw)) > math.radians(12)):
@@ -1311,7 +1402,8 @@ def _measured_left_route(pose, entry_yaw, guide, prior, half_width):
     steps = int(R5_EXIT_STRAIGHT / .02)
     path.extend((x+.02*i*math.cos(target), y+.02*i*math.sin(target))
                 for i in range(1, steps+1))
-    return (measured, path, fit, arc+.02*steps, end_yaw), 'accepted current inner arc'
+    reason = 'z18 west3: accepted current inner arc' if short_west else 'accepted current inner arc'
+    return (measured, path, fit, arc+.02*steps, end_yaw), reason
 
 
 class _LeftCrossing:
@@ -1612,11 +1704,18 @@ class _LeftCrossing:
                         solution, reason = None, 'mismatched inner camera frame'
                         if (seq == g.get('seq') and m['frame_time_ns'] == g.get('frame_time_ns')
                                 and m.get('inner_reason') == 'observed inner boundary'):
+                            west = getattr(self, 'west_entry', None)
+                            retry = (west is not None and not self.have_route and tight_obs
+                                     and self.wait_at_entry is not None and s.t-self.wait_at_entry >= .45)
                             solution, reason = _measured_left_route(
-                                s.odom, self.entry[2], g, previous, HALF_W)
+                                s.odom, self.entry[2], g, previous, HALF_W, west if retry else None)
                         if solution:
                             pts, pts_ext, fit, added, end_yaw = solution
-                            samples = [samples[i] for i in fit.indices]
+                            # The two-mark fitter inserts a midpoint for interpolation only.
+                            # It is not an extra observed sample or radius confirmation.
+                            indices = ((0, 1) if len(samples) == 2 and
+                                       os.environ.get('AMODE_G3_Z18', '1') == '1' else fit.indices)
+                            samples = [samples[i] for i in indices]
                             k_used = 1/fit.radius
                             if not self.radius_evidence.accepts(
                                     1/self.r5_k if self.r5_k else None, fit.radius, pts[-1],
@@ -1639,9 +1738,9 @@ class _LeftCrossing:
                                                  age_s=ext['memory_age_s'] if used else None,
                                                  observation_seq=seq)
                         if final_map:
-                            self.support_meta.update(method='live_inner_arc', used_indices=fit.indices,
+                            self.support_meta.update(method='live_inner_arc', used_indices=indices,
                                                      measured_end_m=polyline(pts).length,
-                                                     inner_odom=[g['inner_odom'][i] for i in fit.indices],
+                                                     inner_odom=[g['inner_odom'][i] for i in indices],
                                                      rms_mm=round(1000*fit.rms, 2),
                                                      exit_xy_odom=fit.exit_xy)
                         if k_used is not None:
@@ -1664,6 +1763,35 @@ class _LeftCrossing:
         if mode=='recovered':
             # A single control tick at zero yaw/translation after a verified recovery.
             return 0.,0.,0.,'reacquire',dict(src='reacquire',why='fresh centre confirmed',**info())
+        memory = getattr(self,'z19_memory',None)
+        if (not self.have_route and memory is not None and self.wait_at_entry is not None
+                and .45 <= s.t-self.wait_at_entry < 5.95 and tight_obs
+                and self.guard.bad_since is None and abs(self.guard.progress) < math.radians(3)
+                and _LEFT_STOP.odom_speed <= .018 and not self.reacq.active
+                and self.inner_reason in ('no left bend rooted at approach',
+                     'fewer than two oriented dash marks','no tangent-consistent chain',
+                     'one associated mark; waiting for a second distinct mark',
+                     'no chain continuous with prior')):
+            if memory.recover(self,j,s,m,HALF_W,polyline,R5_EXIT_STRAIGHT):
+                _log('z19 west: approach curve matched to current paint')
+            else:
+                self.inner_reason = 'z19 west: '+memory.why
+        memory = getattr(self,'z20_memory',None)
+        if (not self.have_route and memory is not None and self.wait_at_entry is not None
+                and .65 <= s.t-self.wait_at_entry < 5.95 and tight_obs
+                and self.guard.bad_since is None and abs(self.guard.progress) < math.radians(3)
+                and _LEFT_STOP.odom_speed <= .018 and not self.reacq.active
+                and (self.inner_reason in ('no left bend rooted at approach',
+                     'fewer than two oriented dash marks','no tangent-consistent chain',
+                     'one associated mark; waiting for a second distinct mark',
+                     'no chain continuous with prior')
+                     or str(self.inner_reason).startswith(('z19 west:', 'z20 west:', 'z18 west3:',
+                         'c2.27x:', 'c2.27v:', 'waiting for a stable bend from current inner marks',
+                         'insufficient inner marks on the forward bend')))):
+            if memory.recover(self,j,s,m,HALF_W,polyline,R5_EXIT_STRAIGHT):
+                _log('z20 west: approach row confirmed in two current images')
+            else:
+                self.inner_reason = 'z20 west: '+memory.why
         if not self.have_route:
             if self.wait_at_entry is None:self.wait_at_entry=s.t
             _LEFT_RELAX[0] = BLIND and s.t-self.wait_at_entry > 2.0
@@ -1829,6 +1957,9 @@ def install_brain_side() -> None:
             if state.get('right_waiting_for_line') != goal and sd and sd.right_goal == goal:
                 now = time.time()
                 if any(g.get('right_goal') == goal and entry_survey(g, s.odom, now, HALF_W)
+                       and (not g.get('z20_outlet_to') or
+                            (g['cx_odom']-s.odom[0])*math.cos(g['entry_yaw'])+
+                            (g['cy_odom']-s.odom[1])*math.sin(g['entry_yaw']) <= .135)
                        for g in reversed(list(sd.right_surveys))):
                     state['right_waiting_for_line'] = goal
                     _log('G3 right curb near without confirmed stop line; stopping for the line')
@@ -2009,8 +2140,16 @@ def install_brain_side() -> None:
                 u['curb_diagnostics']=dict(right_survey_frames=len(candidates),
                                            right_camera_reason=camera_reason)
                 if surveys:
-                    best=max(surveys,key=lambda z:(z['observed_to'],z['t']))
-                    if not g or best['observed_to']>g['observed_to']:
+                    normal=[z for z in surveys if 'z20_outlet_to' not in z]
+                    best=max(normal or surveys, key=lambda z:(z['observed_to'],z['t']))
+                    if normal and best['observed_to'] < math.radians(65):
+                        supplement=[z for z in surveys if z.get('z20_outlet_to',0.) > best['observed_to']+.12
+                                    and abs(z['r']-best['r']) <= .025
+                                    and math.hypot(z['cx_odom']-best['cx_odom'],z['cy_odom']-best['cy_odom']) <= .030
+                                    and abs(wrap(z['entry_yaw']-best['entry_yaw'])) < .10]
+                        if supplement:
+                            best=max(supplement,key=lambda z:(z['observed_to'],z['t']))
+                    if not g or best.get('z20_outlet_to',best['observed_to'])>g['observed_to']:
                         g=best
                         cached=now-g['t']>STEER_S
                 elif candidates:
@@ -2085,6 +2224,11 @@ def install_brain_side() -> None:
                         # margin bridges the camera's near blind zone to handoff.
                         angle=max(0.,min(math.pi/2,g['observed_to']+wrap(head-g['entry_yaw'])))
                         u['seen_angle']=max(angle,u.get('seen_angle',0.))
+                        if g.get('z20_outlet_to') and g['rail_confirmed'] and old is None:
+                            u['z20_outlet_to']=min(math.radians(79),g['z20_outlet_to']+wrap(head-g['entry_yaw']))
+                            _log('z20 short right: paired curb and perpendicular outlet')
+                        elif 'z20_outlet_to' in u and old and math.dist(old[:2],raw[:2])>.025:
+                            u.pop('z20_outlet_to',None)
                         u['cached_seed']=cached
                     if old is None:
                         source='G3 measured inner curb' if g3 else 'entry-r1'
@@ -2102,7 +2246,7 @@ def install_brain_side() -> None:
         if u['blind']>BLIND_M:
             return halt('no_guide','unobserved travel limit')
         if g3:
-            angle=u['seen_angle']
+            angle=max(u['seen_angle'],u.get('z20_outlet_to',0.))
             z=u['lead']+u['c'][2]*math.sin(angle)
             dx,dy=u['c'][0]-self.anchor[0],u['c'][1]-self.anchor[1]
             lateral=dx*math.sin(self.anchor[2])-dy*math.cos(self.anchor[2])
@@ -2121,7 +2265,9 @@ def install_brain_side() -> None:
             if v>cap:
                 w*=cap/v
                 v,vr=cap,min(vr,cap)
-            info.update(guide_mode='g3_right',curb_span_to_deg=round(math.degrees(angle),1),
+            if 'z20_outlet_to' in u:
+                info['z20_outlet_deg']=round(math.degrees(u['z20_outlet_to']),1)
+            info.update(guide_mode='g3_right',curb_span_to_deg=round(math.degrees(u['seen_angle']),1),
                         curb_remaining_m=round(remaining,3))
         if check:
             info.update(check.status())

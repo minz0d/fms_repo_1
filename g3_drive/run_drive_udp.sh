@@ -25,7 +25,7 @@ export ROS_DOMAIN_ID=30
     export FASTDDS_BUILTIN_TRANSPORTS=UDPv4 PYTHONNOUSERSITE=1
     timeout 16s python3 -BPu "$kit/preflight.py"
 ) || { echo '시작 전 확인 실패. G3 주행기를 시작하지 않았습니다.' >&2; exit 1; }
-echo "G3 CAMERA FIRST | c2.27z17_codex | empty track only | AMODE_G3_NOLIDAR=${AMODE_G3_NOLIDAR:-1} | z15=${AMODE_G3_Z15:-1} | z16=${AMODE_G3_Z16:-1}"
+echo "G3 CAMERA FIRST | c2.27z20_codex | empty track only | AMODE_G3_NOLIDAR=${AMODE_G3_NOLIDAR:-1} | z15=${AMODE_G3_Z15:-1} | z16=${AMODE_G3_Z16:-1} | z18=${AMODE_G3_Z18:-1}"
 exec docker run --rm -it --name amode-drive --network host --ipc=host \
   -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-30}" -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
   -e FASTDDS_BUILTIN_TRANSPORTS=UDPv4 \
@@ -58,6 +58,10 @@ exec docker run --rm -it --name amode-drive --network host --ipc=host \
   -e AMODE_G3_GUIDEFIT="${AMODE_G3_GUIDEFIT:-1}" \
   -e AMODE_G3_Z15="${AMODE_G3_Z15:-1}" \
   -e AMODE_G3_Z16="${AMODE_G3_Z16:-1}" \
+  -e AMODE_G3_Z18="${AMODE_G3_Z18:-1}" \
+  -e AMODE_G3_Z20="${AMODE_G3_Z20:-1}" \
+  -e AMODE_G3_Z19_WEST="${AMODE_G3_Z19_WEST:-1}" \
+  -e AMODE_G3_Z19_NORTH="${AMODE_G3_Z19_NORTH:-1}" \
   -e AMODE_G3_NOLIDAR="${AMODE_G3_NOLIDAR:-1}" \
   -e AMODE_G3_PARK="${AMODE_G3_PARK:-1}" \
   -e AMODE_G3_BEND_SIDE="${AMODE_G3_BEND_SIDE:-1}" \

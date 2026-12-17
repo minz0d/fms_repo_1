@@ -1,6 +1,7 @@
 """V2L final-map approach steering and handoff to a camera-observed outlet."""
 
 import math
+import os
 import time
 from dataclasses import replace
 
@@ -321,6 +322,17 @@ def _inspect_outlet(mod, crossing, junction, s, lane, polyline):
                             outlet_end_odom=proposal['end'], outlet_frame_seq=sequence,
                             outlet_near_error_cm=None if near_error is None else round(100*near_error, 1),
                             r6_frames=crossing.r6_frames, centered_frames=crossing.exit_count)
+    if (not committed and getattr(crossing,'z19_north',False) and not centered
+            and crossing.support_meta.get('method') == 'live_inner_arc'
+            and abs(proposal['offset']) > .60*mod.HALF_W
+            and crossing.guard.progress < math.radians(88)):
+        # Keep the finite curve. No vote for this premature centreline can
+        # count towards the next three-frame confirmation.
+        crossing.exit_reason = 'z19 north: waiting for a better aligned outlet'
+        crossing.r6_last['z19_defer'] = True
+        crossing.r6_frames = crossing.exit_count = 0
+        crossing.exit_pending = crossing.last_exit_result = None
+        return False
     if crossing.r6_frames < ALIGN_FRAMES:
         crossing.last_exit_result = None
         return False
@@ -361,6 +373,8 @@ def install_left(mod, keeper, side, runs):
         driver.fm_alignment = LeftAlignment() if name == 'V2L' else None
         driver.fm_retry = driver.fm_line_wait = driver.fm_start_t = None
         driver.fm_camera_ready = False
+        driver.z19_memory = None
+        driver.z20_memory = None
         return original_start(driver, stops, odom, name)
 
     def reject(driver, why):
@@ -384,6 +398,18 @@ def install_left(mod, keeper, side, runs):
             return original_step(driver, s)
         listener = side()
         goal = getattr(driver, 'final_map_left_goal_id', None)
+        if (getattr(driver,'z19_west',False) and goal and driver.fm_retry is None
+                and not driver.held and listener is not None):
+            if driver.z19_memory is None:
+                from left_z19 import WestMemory
+                driver.z19_memory = WestMemory(goal)
+            driver.z19_memory.collect(listener.inner_packet,driver.junction.lines.line)
+        if (getattr(driver,'z20_west',False) and goal and driver.fm_retry is None
+                and not driver.held and listener is not None):
+            if driver.z20_memory is None:
+                from west_rows_z20 import WestRows
+                driver.z20_memory = WestRows(goal)
+            driver.z20_memory.collect(listener.inner_packet,driver.junction.lines.line)
         if goal and not driver.held and driver.fm_retry is None and not driver.fm_camera_ready:
             # Give the new camera epoch time to see nearby paint before the
             # first command. Do not creep on each repeated RViz click.
@@ -464,6 +490,15 @@ def install_left(mod, keeper, side, runs):
         if current is not None:
             current.final_map_left = getattr(driver, 'final_map_left', False)
             current.final_map_left_goal_id = getattr(driver, 'final_map_left_goal_id', None)
+            current.z19_memory = getattr(driver,'z19_memory',None) if driver.fm_retry is None else None
+            current.z19_north = getattr(driver,'z19_north',False) and driver.fm_retry is None
+            current.z20_memory = getattr(driver,'z20_memory',None) if driver.fm_retry is None else None
+            if (current.final_map_left and current.final_map_left_goal_id
+                    and getattr(driver, 'z15_west', False)
+                    and os.environ.get('AMODE_G3_Z18', '1') == '1'
+                    and getattr(current, 'west_entry', None) is None):
+                from west_left_z18 import WestEntry
+                current.west_entry = WestEntry()
         return original_cross(driver, s, dt)
 
     def consider(c, j, s, lane, polyline):

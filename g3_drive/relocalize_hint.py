@@ -1,5 +1,6 @@
 """Stationary global LiDAR localization on the final G-3 survey."""
 import argparse
+import os
 import json
 import math
 from pathlib import Path
@@ -100,6 +101,26 @@ def describe(pose):
     return f'x={pose[0]:.3f} m  y={pose[1]:.3f} m  yaw={math.degrees(pose[2]):.1f}°'
 
 
+def station_check(pose):
+    place = os.environ.get('AMODE_STATION_EXPECT')
+    if not place or XY_HINT is None or YAW_HINT is None:
+        return
+    dx, dy = pose[0]-XY_HINT[0],pose[1]-XY_HINT[1]
+    along = math.cos(YAW_HINT)*dx+math.sin(YAW_HINT)*dy
+    lateral = -math.sin(YAW_HINT)*dx+math.cos(YAW_HINT)*dy
+    deg = math.degrees(_wrap(pose[2]-YAW_HINT))
+    notice = f'{place} 중심 기준 전후 {along*100:+.1f} cm, 좌우 {lateral*100:+.1f} cm, 방향 {deg:+.1f}°'
+    # A hint must not silently validate the opposite side of a symmetric map.
+    if math.hypot(dx,dy)>.074 or abs(lateral)>.064 or abs(deg)>24:
+        raise RuntimeError(notice+' · 실제 배치와 출발지 번호를 확인하세요.')
+    if place=='S9' and along < -.030:
+        print('주의', notice, '· 커브를 지난 직선에 차체 방향을 맞춰 주세요.', flush=True)
+    elif (place=='S3' and along>.015) or (place=='S10' and along>.025):
+        print('주의', notice, '· 다음 선과 거리가 짧습니다. 중심보다 2~3 cm 뒤에서 다시 위치를 확인하세요.', flush=True)
+    else:
+        print(notice,flush=True)
+
+
 def locate(node, check_only):
     deadline = time.monotonic() + 12
     failure = 'waiting for sensors'
@@ -133,6 +154,7 @@ def locate(node, check_only):
         raise RuntimeError(f"자동으로 위치를 확정할 수 없습니다 ({result.get('reason')}).")
     else:
         pose = result['pose']
+    station_check(pose)
     # Verify the fixed candidate on distinct, newer stationary scans before publishing.
     stamp = scan['stamp']
     for _ in range(3):
@@ -165,6 +187,7 @@ def locate(node, check_only):
             raise RuntimeError('발행 후 로봇 또는 자세가 변경됐습니다.')
         status, failure, confirmed, _ = seeder.check(engine)
         if status == 'ready':
+            station_check(confirmed)
             print('RELOCALIZED:', describe(confirmed))
             return
         if status == 'retry':

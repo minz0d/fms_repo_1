@@ -1,6 +1,6 @@
-# Pinky G3 팀원 실행 안내 · c2.27z17_codex
+# Pinky G3 팀원 실행 안내 · c2.27z20_codex
 
-`final_driving`의 실행 폴더는 [g3_drive](./)입니다. 2026년 12월 17일에 사용한 z17의 주행기, 가드, 지도, RViz 설정을 함께 사용하세요. 이전 버전에서 켜 둔 가드와 주행기는 주행 해제와 바퀴 정지를 확인한 뒤 종료하세요. 두 프로세스 모두 z17로 다시 시작해야 합니다.
+`final_driving`의 실행 폴더는 [g3_drive](./)입니다. 2026년 12월 17일에 사용한 z20의 주행기, 가드, 지도, RViz 설정을 함께 사용하세요. 이전 버전에서 켜 둔 가드와 주행기는 주행 해제와 바퀴 정지를 확인한 뒤 종료하세요. 두 프로세스 모두 z20로 다시 시작해야 합니다.
 
 > **사람과 다른 로봇이 없는 통제된 모형 트랙 전용입니다.** 기본 설정에서 전방 장애물 자동 정지가 꺼져 있습니다. 라이다 상태 검사는 계속 동작합니다. 전원을 즉시 차단할 수 있게 준비하세요. 동일 네트워크에서 다른 로봇이 같은 ROS 도메인을 사용하면 구동을 허용하지 마세요.
 
@@ -15,14 +15,14 @@ git clone --single-branch --branch final_driving https://github.com/sesac-roboti
 cd ~/fms_repo_1/g3_drive
 ```
 
-아래 블록은 PC의 누락된 경로만 연결하고 원본 74개 파일과 주행 의존성을 검사합니다. ROS 노드나 모터를 시작하지 않습니다. 이미 있는 경로는 그대로 두므로 서로 다른 설치가 섞이지 않도록 출력된 경로를 확인하세요.
+아래 블록은 PC의 누락된 경로만 연결하고 원본 91개 파일과 주행 의존성을 검사합니다. ROS 노드나 모터를 시작하지 않습니다. 이미 있는 경로는 그대로 두므로 서로 다른 설치가 섞이지 않도록 출력된 경로를 확인하세요.
 
 ```bash
 (
   set -e
   K=$(pwd -P)
-  test -f "$K/Z17_RUN.md"
-  sha256sum --quiet -c Z17_SOURCE.sha256
+  test -f "$K/Z20_RUN.md"
+  sha256sum --quiet -c Z20_SOURCE.sha256
   B="$HOME/amode_pc/pinky_home/baseline_e086_20261208"
   D="$HOME/Documents/ChatGPT/amode/deliverables"
   mkdir -p "$B" "$D" "$HOME/calib"
@@ -38,7 +38,7 @@ cd ~/fms_repo_1/g3_drive
   link_missing "$K/runtime/amcl.yaml" "$B/nav2_e086_generated.yaml"
   link_missing "$K/runtime/auto_localization" "$B/auto_localization"
   link_missing "$K/runtime/calibration/pinky_de7b.yaml" "$HOME/calib/pinky_de7b.yaml"
-  link_missing "$K" "$D/g3_goal_20261215_c227z17_codex"
+  link_missing "$K" "$D/g3_goal_20261215_c227z20_codex"
   bash "$K/check.sh"
 )
 ```
@@ -54,7 +54,7 @@ cd ~/fms_repo_1/g3_drive
 
 1. Pinky에서 모터와 라이다 bringup을 시작하고 PC에서 `bash "$K/connect_pinky.sh" <로봇IP>`를 실행하세요. 새 가드의 `armed=false`와 카메라 전송을 확인하세요.
 2. PC의 별도 창에서 `bash "$K/run_localization.sh"`를 실행하고 지도 서버와 AMCL이 활성화되면 다른 창에서 `bash "$K/overlay/show_lanes.sh"`를 실행하세요.
-3. 주행 해제 상태로 시작 위치에 놓고 [Z17_RUN.md](Z17_RUN.md)의 2단계부터 진행하세요. 원본 문서의 긴 절대 경로는 위에서 연결한 de7b 경로입니다. 다른 로봇은 전용 사본에서 같은 이름의 파일을 사용하세요.
-4. `run_monitor.sh`와 `run_drive_udp.sh`를 따로 실행하세요. `G3 READY | c2.27z17_codex`를 확인하고 주행 해제 상태에서 RViz의 목표와 계획선을 먼저 확인하세요.
+3. GitHub 사본은 이미 z20입니다. [Z20_RUN.md](Z20_RUN.md)의 로컬 설치 명령과 z19 복귀 절차는 건너뛰세요. 주행 해제 상태에서 각 PC 창의 K를 이 폴더로 설정하세요.
+4. 모니터와 주행기를 별도 창에서 실행하세요. 주행기는 이 폴더에서 `AMODE_G3_SIGNAL=1 AMODE_ZEBRA_MASK=1 bash "$K/run_drive_udp.sh"`로 실행합니다. `G3 READY | c2.27z20_codex | stations=True`를 확인하고 안내서 4단계부터 진행하세요.
 
-기록은 `~/amode_runs`에 저장됩니다. 이전 버전과 주행 기록은 배포 폴더에 포함하지 않습니다.
+기록은 `~/amode_runs`에 저장됩니다. [정류장 안내](README.md)와 [단일 구간 경로표](z20_routes_20261217.csv)를 참고하세요. 실제 주행 성공 여부는 별도로 확인해야 합니다.

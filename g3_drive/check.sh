@@ -18,6 +18,9 @@ for path in kit.rglob('*.py'):
     compile(path.read_bytes(), str(path), 'exec')
 for name in ('run_drive.sh', 'run_monitor.sh', 'pinky_guard.sh', 'connect_pinky.sh', 'preflight.py',
              'g3_control.py', 'right_turns_z15.py', 'west_approach_z16.py', 'left_final_map.py', 'g3_plan.py', 'run_drive_udp.sh', 'g3_check_tf_udp.py',
+             'left_z19.py', 'north_entry_z18.py', 'west_left_z18.py', 'east_merge_z18.py',
+             'station.py', 'station.sh','station_routes.json','z20_routes_20261217.csv','station_z20.py','station_bar_z20.py',
+             'station_report_z20.py','station_exit_z20.py','station_paint_z20.py','west_rows_z20.py','short_right_z20.py',
              'g3_vision.launch.py', 'fastdds_vision.xml',
              'stopline_node.py', 'camera_road.py', 'link_paint.py', 'brain_node.py', 'camera_frames.py', 'sitecustomize.py', 'g3_monitor.py',
              'amode_live_turns.py', 'amode_lane_change.py', 'lc2_vision.py',
@@ -25,11 +28,18 @@ for name in ('run_drive.sh', 'run_monitor.sh', 'pinky_guard.sh', 'connect_pinky.
              'overlay/print_board.rviz', 'overlay/print_grid.png'):
     if not (kit / name).is_file():
         raise SystemExit(f'필요한 파일이 없습니다. {name}')
+import json, math
+table = json.loads((kit/'station_routes.json').read_text())['stations']
+if set(table) != {f'S{i}' for i in range(1,13)} | {f'D{i}' for i in range(1,5)}:
+    raise SystemExit('정류장 또는 주차칸 위치표가 누락됐습니다.')
+for key, site in table.items():
+    if len(site['map']) != 3 or not all(map(math.isfinite,site['map'])):
+        raise SystemExit('위치 좌표 오류 '+key)
 # Guard the boundary between initial planner and motion. Static inspection only.
 tree = ast.parse((kit/'g3_control.py').read_text())
 coord = next(c for c in tree.body if isinstance(c,ast.ClassDef) and c.name=='Coordinator')
 guarded = {'switch','advance','finish','step','update','special','arrival','gate_cap','follow','checked',
-           'z15_prepare','z15_on_approach','z15_track','z15_arc'}
+           'z15_prepare','z15_on_approach','z15_track','z15_arc','station_merge','station_arrival'}
 for method in coord.body:
     if isinstance(method,ast.FunctionDef) and method.name in guarded:
         for node in ast.walk(method):
