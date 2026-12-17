@@ -141,19 +141,24 @@ def where(trip: Trip) -> tuple[float, float, float, str | None]:
 class LaneRoutes:
     """Routes on the lane graph: dispatch ETAs, delivered routes, occupancy."""
 
-    def __init__(self, graph: RoadGraph, speed_mps: float) -> None:
+    def __init__(
+        self, graph: RoadGraph, speed_mps: float, avoid: frozenset[str] = frozenset()
+    ) -> None:
         if speed_mps <= 0:
             raise ValueError('speed_mps must be positive')
         self.graph, self.speed = graph, speed_mps
+        # Lanes no route uses (AMO_AVOID_ROADS): a stop on them is unreachable.
+        self.avoid = frozenset(avoid)
 
     def from_pose(self, x_m: float, y_m: float, place_key: str) -> float | None:
         if place_key not in self.graph.places:
             return None
         try:
             return (
-                plan_trip(self.graph, (x_m, y_m, None), place_key).length / self.speed
+                plan_trip(self.graph, (x_m, y_m, None), place_key, self.avoid).length
+                / self.speed
             )
-        except (ValueError, LookupError):
+        except (NoRoute, ValueError, LookupError):
             return None
 
     def between(self, from_key: str, to_key: str) -> float | None:
@@ -173,7 +178,9 @@ class LaneRoutes:
         if place_key not in self.graph.places:
             return None
         try:
-            route, _ = plan_route(self.graph, (x_m, y_m, yaw_rad), place_key, closed)
+            route, _ = plan_route(
+                self.graph, (x_m, y_m, yaw_rad), place_key, closed | self.avoid
+            )
         except (NoRoute, ValueError, LookupError):
             return None
         lanes = tuple(dict.fromkeys(leg.lane for leg in route.legs))

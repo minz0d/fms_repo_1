@@ -61,6 +61,9 @@ class Settings:
     use_stands: bool = False
     # Junction and merge rule: occupancy (default) or reservation.
     junction_rule: str = 'occupancy'
+    # Road groups of the map no route may use, e.g. the ones a real robot cannot
+    # drive yet. Stops on them cannot be booked.
+    avoid_roads: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -86,4 +89,9 @@ class Settings:
             home_place_key=os.environ.get('AMO_HOME_PLACE', 'DEPOT'),
             use_stands=os.environ.get('AMO_STANDS', '') == '1',
             junction_rule=_rule(os.environ.get('AMO_TRAFFIC', 'occupancy')),
+            avoid_roads=tuple(
+                r.strip()
+                for r in os.environ.get('AMO_AVOID_ROADS', '').split(',')
+                if r.strip()
+            ),
         )

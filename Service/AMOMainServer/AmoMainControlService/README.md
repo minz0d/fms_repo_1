@@ -84,6 +84,7 @@ source <작업공간>/install/setup.bash          # amo_msgs를 colcon으로 빌
 AMO_ROS_DOMAINS=30,31,32,33 AMO_DEV_PASSWORD='<개발용 비밀번호>' uv run amo-main-control
 # 대기소 통로를 피하려면(KC-154 전): AMO_HOME_PLACE=S9 를 앞에 붙인다
 # 실험 기능(기본 꺼짐): AMO_STANDS=1 대기 자리, AMO_TRAFFIC=reservation 교차로 예약 규칙
+# 실차가 아직 못 다니는 길 빼기: AMO_AVOID_ROADS=junction,link,road_e,road_n,road_w,depot (바깥 순환로만)
 ```
 
 로봇 없이 확인할 때는 도메인마다 가짜 Pinky를 띄운다. 가짜 Pinky는 등록하고, 명령에 실제 차량처럼 답하고, 0.1 m/s로 장소 사이를 직선으로 움직인 것처럼 보고한다.
@@ -133,6 +134,7 @@ DB만 주면 로그인과 운영 현황만 제공하고, 차량 연결이 없으
 | `AMO_SESSION_TTL_S` | 로그인 유지 시간(기본 43200초 = 12시간) |
 | `AMO_SIMULATION` | `1`이면 mock 차량 4대로 FMS를 돌린다 |
 | `AMO_DEV_PASSWORD` | DB 없는 시뮬레이션의 `admin@amo.local` 비밀번호. 메모리에만 있다 |
+| `AMO_AVOID_ROADS` | 경로에 쓰지 않을 지도 도로 묶음(쉼표). 그 위 정류장은 호출할 수 없다. 예: 바깥 순환로만 = `junction,link,road_e,road_n,road_w,depot` (정류장 S2·S5·S7·S8·S9·S11·S12) |
 | `AMO_SIM_RIDE_EVERY_S` | 시뮬레이션 호출 간격(기본 30초, `0`이면 자동 호출 없음) |
 | `AMO_FMS_HOST`, `AMO_FMS_PORT` | FMS TCP 주소와 포트(기본 `127.0.0.1:18087`). TLS가 없으므로 LAN에 열기 전에 정한다 |
 | `AMO_HTTP_HOST`, `AMO_HTTP_PORT` | HTTP 주소와 포트(기본 `0.0.0.0:18088`). 지금은 상태 확인만 |

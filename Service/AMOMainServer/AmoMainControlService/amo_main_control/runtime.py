@@ -110,6 +110,24 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
     return Runtime(staff, simulator)
 
 
+def avoided_lanes(settings: Settings) -> frozenset[str]:
+    """Lanes of the road groups in AMO_AVOID_ROADS (e.g. junction,link)."""
+    roads = {lane.road for lane in GRAPH.lanes.values()}
+    unknown = sorted(set(settings.avoid_roads) - roads)
+    if unknown:
+        raise ConfigError(
+            f'AMO_AVOID_ROADS: unknown road groups {unknown}; the map has {sorted(roads)}'
+        )
+    lanes = frozenset(
+        key for key, lane in GRAPH.lanes.items() if lane.road in settings.avoid_roads
+    )
+    if lanes:
+        _log.info(
+            'Routes avoid %s (%d lanes)', ','.join(settings.avoid_roads), len(lanes)
+        )
+    return lanes
+
+
 def _memory_accounts(settings: Settings) -> MemoryAccounts:
     accounts = MemoryAccounts()
     if settings.dev_password:
@@ -128,7 +146,7 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
         stack.callback(store.close)
     link = MockVehicleLink(SIM_PLACES)
     sim_settings = SimSettings(ride_every_s=settings.sim_ride_every_s)
-    routes = LaneRoutes(GRAPH, speed_mps=sim_settings.speed_mps)
+    routes = LaneRoutes(GRAPH, sim_settings.speed_mps, avoided_lanes(settings))
     fms = Fms(
         link,
         routes,
@@ -167,7 +185,7 @@ def _ros(settings: Settings, stack: ExitStack) -> Fms:
         buses.append(bus)
     link = RosVehicleLink(buses)
     stack.callback(link.close)
-    routes = LaneRoutes(GRAPH, speed_mps=SimSettings().speed_mps)
+    routes = LaneRoutes(GRAPH, SimSettings().speed_mps, avoided_lanes(settings))
     fms = Fms(
         link,
         routes,
