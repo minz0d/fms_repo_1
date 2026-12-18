@@ -97,9 +97,10 @@ def main():
     ap.add_argument('--laser-yaw', type=float, default=-2.2)  # 실물 핑키 (lot_real)
     ap.add_argument('--png', default='')
     ap.add_argument('--all', action='store_true')  # 확정 뒤 주차 끝까지 계속
+    ap.add_argument('--last', action='store_true')  # 마지막 직각 탐색 (2b: N 뒤 P)
     a = ap.parse_args()
     bag = os.path.expanduser(a.bag).rstrip('/')
-    t0, m0, t_end = perp_start(bag)
+    t0, m0, t_end = perp_start(bag, a.last)
     ev, tfs = load(bag)
     od = np.array(ev['odom'])
     od[:, 3] = np.unwrap(od[:, 3])

@@ -2,7 +2,8 @@
 
 역할: table.py 의 행 (회차마다 한 줄) 을 조건 (이름에서 _<회> 뺀 것) 별로 묶는다. 룰베이스 (0 단계) 와 나중 학습 모델을
       같은 묶음·지표로 비교하기 위한 표 (benchmark_rules: 성공, 선 침범, 최종 위치·각도 오차, 시간, 반복 평균 ± 편차).
-      성공 = 이름이 _full 이면 lot 상태 EXITED (다 찬 줄 -> U 턴·출구), 아니면 평가 DONE + lot 상태 PARKED.
+      성공 = 이름이 full, _full, _exit 이면 lot 상태 EXITED (다 찬 줄 -> U 턴·출구, 갈 수 있는 빈 칸 없음),
+      아니면 평가 DONE + lot 상태 PARKED (12-15: lot_rows 의 full 이 _full 로 안 끝나 늘 0 으로 셌음).
       평균은 성공한 회차의 값만 (실패 회차는 성공 수에만 들어감)
 실행: 라이브러리 (table.py 가 부름)
 """
@@ -26,10 +27,15 @@ def num(v):
         return None
 
 
+def exits(name):
+    """Return True if the case expects EXITED (name full, *_full or *_exit)."""
+    return name == 'full' or name.endswith(('_full', '_exit'))
+
+
 def ok(r, h):
     """Return True if the run row r (columns h) succeeded."""
-    name, lot = r[h.index('case')], r[h.index('lot')]
-    if re.sub(r'_\d+$', '', name).endswith('_full'):
+    name, lot = re.sub(r'_\d+$', '', r[h.index('case')]), r[h.index('lot')]
+    if exits(name):
         return lot == 'EXITED'
     return r[h.index('result')].startswith('DONE') and lot == 'PARKED'
 

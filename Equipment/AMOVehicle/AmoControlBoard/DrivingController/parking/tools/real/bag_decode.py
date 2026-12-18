@@ -138,14 +138,17 @@ def odom_at(od, t):
     return a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), a[3] + f * (b[3] - a[3])
 
 
-def perp_start(bag):
-    """Return (search start time, its map pose, parked time or inf) from bag."""
+def perp_start(bag, last=False):
+    """Return (search start time, its map pose, parked time or inf) from bag; the
+    first perpendicular search, or the last one when last (12-16 2b: N then P).
+    """
     start, parked = None, math.inf
     for f in sorted(glob.glob(os.path.join(bag, '*.mcap'))):
         for _, _, d in read_mcap(f, {'/lot_drive/debug'}):
             rec = json.loads(dec_string(d))
             if rec.get('event') == 'search_start' and rec.get('rule') == '3b':
-                start = start or (rec['t'], tuple(rec['pose']))
+                if last or start is None:
+                    start = (rec['t'], tuple(rec['pose']))
             if rec.get('event') == 'parked':
                 parked = rec['t']
     if start is None:

@@ -133,6 +133,19 @@ def test_board_and_line_colors():
     )  # 기본 흰 판
 
 
+def test_extra_floors_are_color_only_boxes():
+    scene = {
+        'board': {'x': [0, 1], 'y': [0, 1], 'color': 'black'},
+        'floors': [{'x': [1, 1.4], 'y': [0.5, 1], 'color': 'black'}],  # 판 밖 출발 자리
+    }
+    model = ET.fromstring(build_scene_sdf(scene)).find('world').find('model')
+    pad = next(k for k in model.findall('link') if k.get('name') == 'floor_1')
+    assert pad.findtext('visual/material/diffuse') == COLORS['black']
+    assert pad.find('collision') is None  # 바닥 색만 (로봇이 걸리지 않음)
+    size = pad.findtext('visual/geometry/box/size').split()
+    assert [float(v) for v in size[:2]] == [0.4, 0.5]
+
+
 def test_keep_parked_selects_by_index():
     scene = {
         'name': 's',

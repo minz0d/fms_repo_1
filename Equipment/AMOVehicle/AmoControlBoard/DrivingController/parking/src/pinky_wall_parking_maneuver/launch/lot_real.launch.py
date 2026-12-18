@@ -10,7 +10,7 @@
 - 시뮬 launch (lot_sim) 와 같은 노드·같은 지도 값 (칸 크기, 탐색 거리 = 지도에서 계산, lot_real_args).
   차이: 시뮬·평가·출발 흔들기 없음, use_sim_time false, 영상 = 핑키 압축 영상, 로봇별 값 (라이다 장착 각도,
   카메라 파일) = slot_parallel_real.launch.py 의 ROBOTS 표 (한 곳)
-- 출발: 핑키를 지도 start (입구 화살표 꼬리, 화살표 방향) 에 손으로 놓음. 로봇은 그 자리에 있다고 보고
+- 출발: 핑키를 지도 start (입구 화살표 꼬리에서 entry_back 뒤, 화살표 방향) 에 손으로 놓음. 로봇은 그 자리에 있다고 보고
   odom 으로 감
 인자: robot (ROBOTS 키), map (sim config 의 지도 파일 이름), rows (비우면 평행 줄만. 예 N,PAR,P =
       줄 선택 룰), park_type (직각 진입 front / rear, rows 에 직각 줄이 있을 때), entry_gear (평행
@@ -19,9 +19,13 @@
       decider (rule / policy = 학습 정책이 평행 칸 확정·계속·줄 끝을 고름), policy_file (정책 npz),
       line_model (선 칸 고르기 모델 onnx, 비우면 룰),
       speed (속도 배율: 탐색·경로 주행 속도 기본값 x 이 값, 1.0 = 그대로),
-      park_speed (칸에 넣는 주차 주행만의 배율, 비우면 speed 와 같음)
+      park_speed (칸에 넣는 주차 주행만의 배율, 비우면 speed 와 같음),
+      entry_back (출발 = 입구 화살표 꼬리 뒤 m, 화살표 보고 주행 = 0.4), arrows (true = 바닥 화살표
+      보기 기록, fix = 입구 화살표로 지도 자세도 고침), center (true = 차로 가운데 주행, rows 와 함께)
 실행: ros2 launch pinky_wall_parking_maneuver lot_real.launch.py
       ros2 launch pinky_wall_parking_maneuver lot_real.launch.py rows:=N,PAR,P
+      ros2 launch pinky_wall_parking_maneuver lot_real.launch.py rows:=N,PAR,P,M \
+          entry_back:=0.4 arrows:=fix center:=true
       ros2 launch pinky_wall_parking_maneuver lot_real.launch.py decider:=policy \
           policy_file:=$HOME/pinky_wall_parking/runs/learn/<정책>.npz
       ros2 service call /lot_drive/start std_srvs/srv/Trigger
@@ -45,7 +49,10 @@ from launch_ros.parameter_descriptions import ParameterValue  # 글자 파라미
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.lot_map import load_lot  # 지도
-from pinky_wall_parking_maneuver.lot_real_args import real_nodes  # 노드 목록
+from pinky_wall_parking_maneuver.lot_real_args import (
+    SWITCH,  # 화살표 주행 인자 기본
+    real_nodes,  # 노드 목록
+)
 
 PKG = 'pinky_wall_parking_maneuver'
 ARGS = [
@@ -65,6 +72,7 @@ ARGS = [
     ('line_model', ''),
     ('speed', '1.0'),
     ('park_speed', ''),
+    *SWITCH.items(),
 ]  # 인자 (평행 주차 값의 기본 = slot_parallel_real)
 
 
@@ -93,7 +101,8 @@ def setup(context):
     path = os.path.join(
         get_package_share_directory('pinky_wall_parking_sim'), 'config', arg['map']
     )
-    nodes, drive = real_nodes(load_lot(path), arg, cam_file, yaw_off)
+    lot = load_lot(path, float(arg['entry_back']))  # 출발 = lot_drive 와 같은 자리
+    nodes, drive = real_nodes(lot, arg, cam_file, yaw_off)
     print(
         f'[lot_real] map {arg["map"]} rows {arg["rows"] or "-"} nodes '
         f'{[name for _, name, _ in nodes]}'

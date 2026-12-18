@@ -16,6 +16,7 @@
 
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import math  # 방향
+from dataclasses import replace  # 속도 바꾼 차량 파라미터
 
 # --- 외부 라이브러리 ---------------------------------------------------------------
 import numpy as np  # 벡터
@@ -28,14 +29,46 @@ from pinky_wall_parking_maneuver.lot_map import (
     travel,  # 진행 방향
 )
 from pinky_wall_parking_maneuver.obstacles import ObsParams  # 차체 크기
+from pinky_wall_parking_maneuver.pose_math import relative  # 출발 기준 목표
+
+NOISE = 1e-9  # 부동소수 잡음 (m, rad): 이보다 작은 옆·각도 차이는 0 (forward)
 
 
 def forward(odom, goal, cp):
     """Return the gears from odom to goal (both odom frame) if all go forward, else
     None.
+
+    Planned from odom as the origin: rsplan tests its straight candidate with t >= 0
+    and v >= 0 and no slack, so a goal straight ahead lost it to float noise (about 3 %
+    of straight goals: a 5 piece back-and-forth path, 12-15 center_weak N7_exit_2,
+    P1_f_1). Side and angle offsets below NOISE are that noise and set to zero.
     """
-    gears = plan(odom, goal, cp, final_dir=1)
-    return gears if gears and all(d == 1 for _, d in gears) else None
+    x, y, a = relative(odom, goal)
+    a = math.remainder(a, 2 * math.pi)
+    if abs(y) < NOISE and abs(a) < NOISE:  # 똑바로 앞 = 잡음 지움
+        y = a = 0.0
+    gears = plan((0.0, 0.0, 0.0), (x, y, a), cp, final_dir=1)
+    if not gears or any(d != 1 for _, d in gears):
+        return None
+    c, s = math.cos(odom[2]), math.sin(odom[2])
+    return [
+        (
+            np.column_stack(
+                (
+                    odom[0] + c * g[:, 0] - s * g[:, 1],
+                    odom[1] + s * g[:, 0] + c * g[:, 1],
+                    odom[2] + g[:, 2],
+                )
+            ),
+            d,
+        )
+        for g, d in gears
+    ]
+
+
+def at_speed(cp, v):
+    """Return CarParams cp driving at most v (m/s): the search speed of the lanes."""
+    return replace(cp, v_max=v, v_slow=min(cp.v_slow, v))
 
 
 def length(gears):
@@ -43,18 +76,18 @@ def length(gears):
     return float(sum(np.hypot(*np.diff(g[:, :2], axis=0).T).sum() for g, _ in gears))
 
 
-def lane_change(odom, pose, to_odom, row, offset, lead_max, cp):
-    """Return (gears, lead, goal map pose) to the search start of row, the largest lead
-    <= lead_max reachable forward only, or (None, 0.0, None).
+def lane_change(odom, pose, to_odom, row, offset, lead_max, cp, at=None):
+    """Return (gears, lead, goal map pose) to the search start of row (before the
+    divider at station at, None = the first), the largest lead <= lead_max reachable
+    forward only, or (None, 0.0, None).
 
     pose: robot map pose, to_odom: map pose -> odom pose.
     """
     u = travel(row, pose[2])
-    ahead = stations(row, u)[0] - float(
-        u @ (np.array(pose[:2]) - row.lane[0])
-    )  # 첫 나눔 선까지 (차선 방향 m)
+    at = stations(row, u)[0] if at is None else at
+    ahead = at - float(u @ (np.array(pose[:2]) - row.lane[0]))  # 그 나눔 선까지 (m)
     for lead in np.arange(min(lead_max, ahead), 0.0, -cp.step):
-        goal = search_start(row, pose[2], offset, lead)
+        goal = search_start(row, pose[2], offset, lead, at)
         if gears := forward(odom, to_odom(goal), cp):
             return gears, float(lead), goal
     return None, 0.0, None

@@ -1,7 +1,9 @@
 """tools/sim/table.py - 시뮬 실행 로그 폴더에서 결과 표 만들기
 
 역할: run_cases.sh 가 남긴 <이름>_<회>.log 마다 한 줄:
-      결과, 탐색 시간 (벽시계 s, CRUISE -> STOP), 경로 생성 시간 (시뮬 s, "plan ok in"), 찾은 칸 오차 (정답),
+      결과 (평가 DONE / STOP / FAIL 먼저, 없으면 탐색 END·FAIL, 정답 아닌 칸에 주차하면 parked, not the
+      truth slot), 탐색 시간 (벽시계 s, CRUISE -> STOP), 경로 생성 시간 (시뮬 s, "plan ok in"),
+      찾은 칸 오차 (정답),
       기어 수, 주행 끝 방향 (odom), 자세 맞춤마다 방향 (odom), 최종 위치 (정답), 칸 선 침범 (정답),
       이웃 최소 거리, 실제 배속 (브리지가 10 s 마다 찍는 값의 평균)
       주차장 주행 (lot_drive) 로그면 lot (마지막 상태), lot s (시작 -> 마지막 상태, 시뮬 s, 기록 t) 도
@@ -56,8 +58,12 @@ def row(path):
     cr, st = stamp(find(r'slot search CRUISE')), stamp(find(r'slot search STOP'))
     ev = find(r'EVAL (DONE|STOP|FAIL)')
     end = find(r'slot search (FAIL|END)')
-    res = grab(r'slot search (FAIL|END)', end) if end else '-'
-    res = 'search ' + res if end else grab(r'EVAL (DONE|STOP|FAIL)', ev)
+    # 평가 (정답 칸) 먼저. 평가 없음 = 탐색이 끝냄 (줄마다 탐색: 첫 줄 END 뒤 다른 줄 주차 가능)
+    res = grab(r'EVAL (DONE|STOP|FAIL)', ev)
+    if res == '-' and end:
+        res = 'search ' + grab(r'slot search (FAIL|END)', end)
+    if res in ('-', 'search END') and lot(t)[0] == 'PARKED':
+        res = 'parked, not the truth slot'  # 평가 노드는 정답 칸만 채점
     res = 'no result' if res == '-' else res
     note = re.search(
         r'(?:slot parallel|perp park) (DONE \([^)]*\)|FAIL[^\n]*)',

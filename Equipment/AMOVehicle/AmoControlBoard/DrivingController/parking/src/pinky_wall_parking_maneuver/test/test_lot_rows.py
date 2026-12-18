@@ -20,9 +20,10 @@ from lot_drive_helpers import MAP, ODOM0, asked, run  # 지도, odom 원점, 주
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.lot_drive import LotDrive  # 시험 대상
+from pinky_wall_parking_maneuver.lot_look import RowLook  # 시험 대상
 from pinky_wall_parking_maneuver.lot_map import load_lot  # 지도
 from pinky_wall_parking_maneuver.lot_perp import perp_slot, search_line  # 칸, 탐색 선
-from pinky_wall_parking_maneuver.lot_rows import RowLook, plan_rows  # 시험 대상
+from pinky_wall_parking_maneuver.lot_rows import plan_rows  # 시험 대상
 from pinky_wall_parking_maneuver.lot_sim_rows import more_nodes, rows_case
 from pinky_wall_parking_maneuver.obstacles import ObsParams  # 차체, 원통 크기
 from pinky_wall_parking_maneuver.pose_math import compose, relative  # 자세
@@ -71,9 +72,11 @@ def look_at_start(free, shift=(0.0, 0.0, 0.0), scans=5):
 def test_plan_splits_rows_by_lane_and_rejects_orders_that_cannot_be_driven():
     assert plan_rows(LOT, ROWS) == [['N', 'PAR'], ['P']]
     assert plan_rows(LOT, ['P']) == [[], ['P']]
-    for bad in (['P', 'PAR'], ['PAR', 'N'], ['M', 'P'], ['N', 'N'], ['X']):
+    for bad in (['P', 'PAR'], ['PAR', 'N'], ['N', 'N'], ['X']):
         with pytest.raises(ValueError):
             plan_rows(LOT, bad)
+    with pytest.raises(ValueError):  # U 턴 뒤 두 줄 = 달리며 보기 (center) 일 때만
+        plan_rows(LOT, ['M', 'P'], moving=False)
 
 
 def test_look_tells_free_from_parked_slots_at_the_start():
