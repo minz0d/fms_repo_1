@@ -154,7 +154,7 @@ def draw_preview(url, frame_id, command, entry_row, exit_row):
     import cv2
     import numpy as np
     from common.protocol import MAX_IMAGE_BYTES
-    from vision.traffic.floor import band_boxes
+    from Vision.traffic.floor import band_boxes
 
     with urlopen(url, timeout=0.35) as response:
         preview = json.loads(response.read(2 * MAX_IMAGE_BYTES + 1))

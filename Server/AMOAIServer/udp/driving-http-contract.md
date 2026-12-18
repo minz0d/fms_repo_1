@@ -1,6 +1,6 @@
 # Driving notebook Vision result HTTP contract
 
-In the direct UDP experiment, the camera supplies one AMO2 JPEG for Vision 1 (lane and stop line), 2 (traffic lights and speed signs), and 3 (front vehicle, taillight and bumper gap). The AI Interface requests inference over HTTP and posts a grouped JSON result for the same frame to the configured driving notebook. This output carries observations.
+In the direct UDP deployment, the camera supplies one AMO2 JPEG for Vision 1 (lane and stop line), 2 (traffic lights and speed signs), and 3 (front vehicle, taillight and bumper gap). The AI Interface requests inference over HTTP and posts a grouped JSON result for the same frame to the configured driving notebook. This output carries observations.
 
 Set `AMO_DRIVING_HTTP_URL` to `http://HOST:PORT/vision/results`. The endpoint accepts a `POST` with `Content-Type: application/json` and a body up to 72 KiB. It returns `204 No Content` after accepting a valid result. The AI Interface keeps the newest pending result per robot and discards pending results after one second. A failed request is logged without retries. The reference receiver exposes `GET /health` for connectivity checks.
 

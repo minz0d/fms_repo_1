@@ -6,7 +6,7 @@ import numpy as np
 
 from red_floor_drive import RedFloorController, RedZoneTracker
 from teleop_floor_gate import KEY_TIMEOUT, VISION_TIMEOUT, limit_request
-from vision.traffic.floor import floor_bands
+from Vision.traffic.floor import floor_bands
 
 
 def observe(entry, exit_band):

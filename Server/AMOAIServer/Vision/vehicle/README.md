@@ -27,4 +27,4 @@
 
 ## 검증 자료
 
-팀 [원본 시험 JPEG](https://github.com/sesac-robotics/fms_repo_1/tree/4da1a4b49b82a9b8e3010354f42fa5ff998d08f9/experiments/pinky_light_project/dataset/images/test) 48장을 파일명 순으로 한 장씩 UDP 송신하고, 빈 화면 1장을 추가했다. 동일 노트북에서 실제 Compose와 drive_receiver.py를 실행하고 프레임마다 HTTP 204 이후 수신기 출력과 본문을 대조했다. 주행 제어 명령은 전송하지 않았다. 기록은 [입력 파일명과 수신 JSON](../../verification/vision3-http.jsonl)에 있다.
+팀 [원본 시험 JPEG](https://github.com/sesac-robotics/fms_repo_1/tree/4da1a4b49b82a9b8e3010354f42fa5ff998d08f9/experiments/pinky_light_project/dataset/images/test) 48장을 파일명 순으로 한 장씩 UDP 송신하고, 빈 화면 1장을 추가했다. 동일 노트북에서 실제 Compose와 drive_receiver.py를 실행하고 프레임마다 HTTP 204 이후 수신기 출력과 본문을 대조했다. 주행 제어 명령은 전송하지 않았다. 기록은 [입력 파일명과 수신 JSON](../../../../experiments/ai_interface/udp/verification/vision3-http.jsonl)에 있다.

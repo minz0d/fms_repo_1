@@ -14,7 +14,7 @@ assets_dir=
 if (( $# == 1 )); then
   assets_dir=$(cd -- "$1" && pwd -P)
 fi
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../Vision/traffic"
 
 release_repo=sesac-robotics/fms_repo_1
 release_tag=pinky-ai-interface-udp-v1.0.0

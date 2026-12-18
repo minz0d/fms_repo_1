@@ -124,7 +124,7 @@ wait -n "$keys_pid" "$gate_pid" "$motor_pid"
 PINKY_START
 
 tar -cf - teleop_floor_gate.py proximity_floor_drive.py red_floor_drive.py drive_control_demo.py \
-  common/__init__.py common/drive_results.py common/protocol.py -C "$work_dir" start.sh |
+  -C ../../../Server/AMOAIServer/udp common/__init__.py common/drive_results.py common/protocol.py -C "$work_dir" start.sh |
   "${control[@]}" -T -- "$host" "tar -xf - -C '$remote_dir'"
 rm -f -- "$work_dir/start.sh"
 rmdir -- "$work_dir"

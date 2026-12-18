@@ -14,7 +14,7 @@ import numpy as np
 from common.protocol import MAX_IMAGE_BYTES
 from proximity_floor_drive import ProximityFloorController
 from red_floor_drive import MAX_AGE_NS, PREVIEW_URL
-from vision.traffic.floor import ENTRY_ROW, EXIT_ROW, inspect_floor
+from Vision.traffic.floor import ENTRY_ROW, EXIT_ROW, inspect_floor
 
 
 WINDOW = "Pinky e039 - OpenCV Floor Mask"

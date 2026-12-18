@@ -4,7 +4,7 @@
 
 ## Docker 이미지 준비
 
-최초 한 번 UDP 실행 폴더에서 `bash setup-models.sh`를 실행한다. 이미 Release 파일을 받은 경우 파일이 들어 있는 폴더를 인자로 전달할 수 있다. [팀원 실행 방법](../../README.md)
+최초 한 번 UDP 실행 폴더에서 `bash setup-models.sh`를 실행한다. 이미 Release 파일을 받은 경우 파일이 들어 있는 폴더를 인자로 전달할 수 있다. [팀원 실행 방법](../../udp/README.md)
 
 ## 카메라 보정
 
@@ -14,12 +14,12 @@
 
 ## 결과 확인
 
-해당 실행 폴더에서 `docker compose logs -f --tail 20 ai-interface`로 확인한다. `Lane result … valid=True … center_points=…`는 Vision 1이 유효한 결과를 반환했음을 뜻한다. `HTTP Vision results … 1:OK`는 HTTP 응답을 정상적으로 받았음을 뜻하며, 차선의 유효 여부는 `Lane result`로 판단한다.
+해당 실행 폴더에서 `bash run-link.sh logs ai-interface`로 확인한다. `Lane result … valid=True … center_points=…`는 Vision 1이 유효한 결과를 반환했음을 뜻한다. `HTTP Vision results … 1:OK`는 HTTP 응답을 정상적으로 받았음을 뜻하며, 차선의 유효 여부는 `Lane result`로 판단한다.
 
 기본 포트로 실행 중이라면 저장한 JPEG 한 장으로 Vision 1의 JSON 응답을 직접 볼 수 있다. 사진 경로와 차량 ID를 실제 값으로 바꿔 실행한다.
 
 ```bash
-curl -fsS http://127.0.0.1:18101/infer \
+curl -fsS http://127.0.0.1:18121/infer \
   -H 'Content-Type: image/jpeg' \
   -H "X-Frame-Id: $(python3 -c 'import uuid; print(uuid.uuid4().hex)')" \
   -H 'X-Vision-Id: 1' -H 'X-Robot-Id: pinky_de7b' \

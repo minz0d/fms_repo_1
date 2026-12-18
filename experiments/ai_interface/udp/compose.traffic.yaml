@@ -1,2 +1,0 @@
-# Kept for existing two-file startup commands. The final stack is defined in compose.yaml.
-services: {}

@@ -91,7 +91,7 @@ if [[ -n $robot_id ]]; then
 fi
 
 if $start_interface; then
-  AMO_UDP_BIND="$laptop_ip" AMO_PINKY_LANE_RESULTS="$lane_results" docker compose up -d --build --wait
+  AMO_UDP_BIND="$laptop_ip" AMO_PINKY_LANE_RESULTS="$lane_results" docker compose -f ../../../docker/vision-driving.compose.yaml up -d --build --wait
 fi
 
 if $show_preview; then
