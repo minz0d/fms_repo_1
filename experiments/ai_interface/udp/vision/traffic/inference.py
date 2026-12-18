@@ -140,12 +140,14 @@ class SpeedSignDetector:
     def infer_frame(self, image):
         (result,) = self.model.predict(
             image,
-            imgsz=1280,
-            conf=0.25,
+            imgsz=640,
+            conf=0.85,
             classes=self.speed_classes,
             device="cpu",
             verbose=False,
         )
+        if result.boxes.cls.unique().numel() > 1:
+            result = result[result.boxes.conf.argmax().item()]
         return [
             {
                 "limit_kmh": SIGN_LIMITS[result.names[class_id]],

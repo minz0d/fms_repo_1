@@ -6,7 +6,7 @@ import re
 import struct
 
 
-SERVICES = {1: "driving-perception", 2: "traffic-rules", 3: "direction-recognition"}
+SERVICES = {1: "driving-perception", 2: "traffic-rules", 3: "vehicle-perception"}
 ALL_VISIONS = 0
 PREVIEW_ONLY = 254
 MAX_IMAGE_BYTES = 2 * 1024 * 1024

@@ -1,8 +1,10 @@
 """Run the AMO2 ingress with real detector services and a driving HTTP output."""
 
+import json
 import logging
 import os
 import socket
+from base64 import b64encode
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Thread
 from time import monotonic
@@ -25,9 +27,11 @@ class TrafficReceiver(Receiver):
         traffic_pool: ThreadPoolExecutor,
         preview: LatestFrame,
         drive_http: DriveHttp,
+        sign_preview: LatestFrame,
     ) -> None:
         super().__init__(sock, traffic_pool, preview)
         self.drive_http = drive_http
+        self.sign_preview = sign_preview
         self.lane_pool = lane_pool
         self.latest_vision = TrafficVision(self.dispatch)
 
@@ -81,9 +85,21 @@ class TrafficReceiver(Receiver):
         if image_type(image) != "image/jpeg":
             raise ValueError("Driving result mode expects a JPEG camera frame")
 
+        def publish_preview(payload: bytes, wire_payload: bytes) -> None:
+            vision = json.loads(payload)
+            self.sign_preview.publish(json.dumps({
+                "frame_id": vision["frame_id"],
+                "speed_signs": vision["results"].get("speed_signs", []),
+                "result_json": json.dumps(json.loads(wire_payload), indent=2, ensure_ascii=False),
+                "jpeg": b64encode(image).decode("ascii"),
+            }, separators=(",", ":")).encode())
+
         def forward_result(report: dict) -> None:
             if "results" in report:
-                self.drive_http.offer(frame_id, camera[1], sequence, report)
+                report = {**report, "grouped_vision": True}
+                self.drive_http.offer(
+                    frame_id, camera[1], sequence, report, on_ack=publish_preview
+                )
                 # The original Pinky receipt keeps its small size and optional lane payload.
                 report = {
                     **report,
@@ -91,7 +107,7 @@ class TrafficReceiver(Receiver):
                         role: {
                             key: value
                             for key, value in item.items()
-                            if key not in ("traffic_lights", "speed_signs")
+                            if key not in ("traffic_lights", "speed_signs", "floor", "vehicle")
                         }
                         for role, item in report["results"].items()
                     },
@@ -131,10 +147,12 @@ def main() -> None:
         sock.settimeout(0.02)
         preview = LatestFrame()
         latest_result = LatestFrame()
+        sign_preview = LatestFrame()
         drive_http = DriveHttp(drive_url, drive_pool, on_ack=latest_result.publish)
-        router = TrafficReceiver(sock, lane_pool, traffic_pool, preview, drive_http)
+        router = TrafficReceiver(sock, lane_pool, traffic_pool, preview, drive_http, sign_preview)
         with PreviewServer(
-            (preview_host, preview_port), preview, latest_result=latest_result
+            (preview_host, preview_port), preview, latest_result=latest_result,
+            sign_preview=sign_preview,
         ) as preview_server:
             Thread(target=preview_server.serve_forever, daemon=True).start()
             logging.info(

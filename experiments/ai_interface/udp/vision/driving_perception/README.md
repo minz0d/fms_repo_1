@@ -25,3 +25,7 @@ curl -fsS http://127.0.0.1:18101/infer \
   -H 'X-Vision-Id: 1' -H 'X-Robot-Id: pinky_de7b' \
   --data-binary @/path/to/photo.jpg | python3 -m json.tool
 ```
+
+## 정지선
+
+같은 JPEG에서 OpenCV로 흰색 가로 띠를 검출하고 지면 좌표에서 두께·길이·방향과 차로 중앙 통과 여부를 검사한다. 매 프레임 가장 가까운 정지선을 골라 `lane.stop_line`에 상태와 거리(m)를 반환한다. 시간에 걸쳐 정지선 ID를 추적하는 기능은 포함하지 않는다. [팀 정지선 원본](https://github.com/sesac-robotics/fms_repo_1/blob/ac5ebcc7acbfe0ac9fb6b16c60b7d10ffdadd5d6/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive/amode_drive/stopline.py)

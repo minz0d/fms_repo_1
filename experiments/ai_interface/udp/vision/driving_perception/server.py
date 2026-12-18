@@ -17,6 +17,7 @@ from sensor_msgs.msg import Image
 import yaml
 
 from amode_vision_v6.nodes import PerceptionNode, lane_msg
+from stopline import Ground, find
 from common.protocol import MAX_IMAGE_BYTES, SERVICES, digest, image_type
 
 
@@ -73,6 +74,7 @@ class LaneProcessor(PerceptionNode):
                 Parameter("calibration", value=str(calibration)),
             ],
         )
+        self.ground = Ground(yaml.safe_load(calibration.read_text()))
         self.lock = Lock()
         self.result = None
 
@@ -137,13 +139,21 @@ class VisionHandler(BaseHTTPRequestHandler):
         calibration = CALIBRATION_DIR / f"{robot_id}.yaml"
         try:
             result = None
+            stop = {"status": "calibration_required", "distance_m": None}
             if calibration.is_file():
                 with self.processors_lock:
                     if robot_id not in self.processors:
                         self.processors[robot_id] = LaneProcessor(robot_id, calibration)
                     processor = self.processors[robot_id]
                 result = processor.infer(frame)
+                if tuple(frame.shape[1::-1]) != processor.ground.size:
+                    stop["status"] = "resolution_mismatch"
+                else:
+                    line = find(frame, processor.ground)
+                    stop = {"status": "detected" if line else "not_detected",
+                            "distance_m": line.distance if line else None}
             lane = lane_payload(robot_id, result)
+            lane["stop_line"] = stop
             self.reply(200, {
                 "frame_id": frame_id, "robot_id": robot_id, "vision_id": VISION_ID,
                 "service": SERVICE, "bytes_received": len(image), "sha256": digest(image),

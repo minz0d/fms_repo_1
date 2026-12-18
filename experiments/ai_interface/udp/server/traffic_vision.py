@@ -4,7 +4,7 @@ import json
 from concurrent.futures import Future
 from urllib.request import Request, urlopen
 
-from common.drive_results import RESULT_FIELDS, TRAFFIC_SERVICES
+from common.drive_results import TRAFFIC_SERVICES, validate_floor
 from common.protocol import ALL_VISIONS, digest
 from server.interface import (
     CAMERA_IDLE_SECONDS,
@@ -48,8 +48,14 @@ def request_traffic(
         result.get(key) != value for key, value in expected.items()
     ):
         raise ValueError("Vision response did not match the input frame")
-    if not isinstance(result.get(RESULT_FIELDS[vision_id]), list):
-        raise ValueError(f"Invalid {service} result")
+    if vision_id == 3:
+        vehicle = result.get("vehicle")
+        if not isinstance(vehicle, dict) or vehicle.get("status") not in {"detected", "no_target"}:
+            raise ValueError("Invalid vehicle result")
+    else:
+        if not all(isinstance(result.get(key), list) for key in ("speed_signs", "traffic_lights")):
+            raise ValueError("Invalid traffic result")
+        validate_floor(result.get("floor"))
     return {"ok": True, **result}
 
 

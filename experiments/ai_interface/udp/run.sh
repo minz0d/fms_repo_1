@@ -12,8 +12,8 @@ laptop_ip=${1:?Usage: bash run.sh LAPTOP_IP [--frames COUNT] [--fps FPS] [--robo
 shift
 robot_id=${AMO_ROBOT_ID:-}
 pinky_host=${AMO_PINKY_SSH_HOST:-pinky@192.168.4.1}
-udp_port=${AMO_UDP_PORT:-5000}
-preview_port=${AMO_PREVIEW_PORT:-18080}
+udp_port=${AMO_UDP_PORT:-5002}
+preview_port=${AMO_PREVIEW_PORT:-18082}
 show_preview=true
 start_interface=true
 lane_results=0

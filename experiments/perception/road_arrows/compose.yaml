@@ -1,0 +1,26 @@
+name: taxi-road-arrow-test
+
+services:
+  direction-recognition:
+    image: taxi-traffic-rules-traffic-rules:latest
+    pull_policy: never
+    entrypoint: ["python", "/app/predict_arrow.py"]
+    user: "${TAXI_UID:-1000}:${TAXI_GID:-1000}"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:mode=1777]
+    environment:
+      YOLO_CONFIG_DIR: /tmp/ultralytics
+      MPLCONFIGDIR: /tmp/mpl
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - ./predict.py:/app/predict_arrow.py:ro
+      - ./shape_verify.py:/app/shape_verify.py:ro
+      - ./models:/models:ro
+      - ./original:/inputs:ro
+      - ./result:/outputs
+      - ./result2:/outputs2

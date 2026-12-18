@@ -1,4 +1,4 @@
-"""Send one JPEG or PNG to the demonstration and verify its UDP test reply."""
+"""Send one JPEG to the demonstration and verify its UDP test reply."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ import sys
 from time import sleep
 from uuid import uuid4
 
-from common.protocol import ALL_VISIONS, MAX_IMAGE_BYTES, PREVIEW_ONLY, SERVICES, digest, image_type, split_image
+from common.protocol import ALL_VISIONS, MAX_IMAGE_BYTES, SERVICES, digest, image_type, split_image
 
 
 MAX_ATTEMPTS = 3
@@ -28,7 +28,7 @@ def transmit_image(sock, vision_id, image):
         frame_id = uuid4()
         send_chunks(sock, frame_id, vision_id, image)
 
-        result = json.loads(sock.recv(4096))
+        result = json.loads(sock.recv(65535))
         incomplete = {"frame_id": frame_id.hex, "ok": False, "error": "incomplete_image"}
         if attempt == MAX_ATTEMPTS or result != incomplete:
             return frame_id, result
@@ -45,9 +45,9 @@ def main():
     route.add_argument("--vision-id", type=int, help="1, 2, or 3")
     route.add_argument("--all", action="store_true", help="Send the image to all three Vision services")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--port", type=int, default=5002)
     args = parser.parse_args()
-    if args.vision_id is not None and (not 1 <= args.vision_id <= 255 or args.vision_id == PREVIEW_ONLY):
+    if args.vision_id is not None and (args.vision_id not in SERVICES):
         parser.error("Choose a positive Vision ID or use --all")
     if not 1 <= args.port <= 65535:
         parser.error("Port must be 1–65535")
@@ -55,7 +55,8 @@ def main():
     try:
         with args.image.open("rb") as file:
             image = file.read(MAX_IMAGE_BYTES + 1)
-        image_type(image)
+        if image_type(image) != "image/jpeg":
+            raise ValueError("The integrated stack accepts JPEG images")
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.settimeout(8)
             sock.connect((args.host, args.port))
@@ -66,17 +67,16 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2))
     checksum = digest(image)
 
-    def expected_vision(vision_id):
-        return {"frame_id": frame_id.hex, "vision_id": vision_id,
-                "service": SERVICES.get(vision_id), "bytes_received": len(image),
-                "sha256": checksum, "mock": vision_id != 1, "ok": True}
-
-    if args.all:
-        expected = {"frame_id": frame_id.hex, "ok": True,
-                    "results": {str(index): expected_vision(index) for index in SERVICES}}
-    else:
-        expected = expected_vision(vision_id)
-    return 0 if result == expected else 1
+    observations = result.get("results", {}) if args.all else {str(vision_id): result}
+    expected_ids = SERVICES if args.all else [vision_id]
+    for index in expected_ids:
+        observation = observations.get(str(index), {})
+        expected = {"ok": True, "frame_id": frame_id.hex, "vision_id": index,
+                    "service": SERVICES[index], "bytes_received": len(image),
+                    "sha256": checksum, "mock": False}
+        if any(observation.get(key) != value for key, value in expected.items()):
+            return 1
+    return 0
 
 
 if __name__ == "__main__":

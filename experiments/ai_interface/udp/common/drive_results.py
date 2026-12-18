@@ -7,9 +7,50 @@ from common.protocol import validate_robot_id
 
 SCHEMA = "amo.vision-results.v1"
 RESULT_PATH = "/vision/results"
+SPEED_SIGN_PATH = "/vision/speed-signs"
+DRIVE_STATE_PATH = "/vision/drive-state"
+SIGN_HEIGHT_HEADER = "X-Sign-Height-Px"
 RESULT_FIELDS = {1: "lane", 2: "traffic_lights", 3: "speed_signs"}
-TRAFFIC_SERVICES = {2: "traffic-lights", 3: "speed-signs"}
+TRAFFIC_SERVICES = {2: "traffic-rules", 3: "vehicle-perception"}
 MAX_RESULT_BYTES = 72 * 1024
+
+
+def validate_sign_fields(result: dict) -> None:
+    if (
+        type(result.get("detected")) is not bool
+        or (
+            result["detected"]
+            and (type(result["limit_kmh"]) is not int or result["limit_kmh"] not in (30, 50))
+        )
+        or (not result["detected"] and result["limit_kmh"] is not None)
+    ):
+        raise ValueError("Invalid speed sign result")
+
+
+def decode_speed_sign_result(payload: bytes) -> dict:
+    result = json.loads(payload)
+    if not isinstance(result, dict) or result.keys() != {"detected", "limit_kmh"}:
+        raise ValueError("Invalid speed sign result fields")
+    validate_sign_fields(result)
+    return result
+
+
+def validate_floor(floor) -> None:
+    if (
+        not isinstance(floor, dict)
+        or floor.keys() != {"entry", "exit"}
+        or any(state not in ("red", "clear", "uncertain") for state in floor.values())
+    ):
+        raise ValueError("Invalid floor state")
+
+
+def decode_drive_state(payload: bytes) -> dict:
+    result = json.loads(payload)
+    if not isinstance(result, dict) or result.keys() != {"detected", "limit_kmh", "floor"}:
+        raise ValueError("Invalid drive state fields")
+    validate_sign_fields(result)
+    validate_floor(result["floor"])
+    return result
 
 
 def encode_result(
@@ -24,7 +65,8 @@ def encode_result(
     results = {}
     errors = {}
     for vision_id, key in RESULT_FIELDS.items():
-        item = received.get(str(vision_id), {})
+        source = 2 if report.get("grouped_vision") and key == "speed_signs" else vision_id
+        item = received.get(str(source), {})
         if item.get("ok"):
             results[key] = item[key]
         else:
@@ -39,6 +81,12 @@ def encode_result(
         "results": results,
         "errors": errors,
     }
+    if report.get("grouped_vision"):
+        third = received.get("3", {})
+        body["vehicle"] = third["vehicle"] if third.get("ok") else {
+            "status": third.get("error", "missing_vision_result"),
+            "detections": None, "distance_m": None,
+        }
     payload = json.dumps(body, separators=(",", ":"), allow_nan=False).encode()
     if len(payload) > MAX_RESULT_BYTES:
         raise ValueError("Driving Vision result exceeds the HTTP body limit")

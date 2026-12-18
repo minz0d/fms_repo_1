@@ -6,3 +6,6 @@
 *.log
 models/*.pt
 vision/driving_perception/calibration/*.yaml
+
+
+verification/

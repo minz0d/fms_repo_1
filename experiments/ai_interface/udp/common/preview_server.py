@@ -52,6 +52,13 @@ class PreviewHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             return
+        if self.path == "/preview/signs.json" and self.server.sign_preview is not None:
+            payload = self.server.sign_preview.snapshot()
+            if payload is None:
+                self.send_error(404)
+            else:
+                self.write_payload(payload, "application/json; charset=utf-8")
+            return
         if self.server.latest_result is not None:
             if self.path == "/":
                 self.write_payload(
@@ -97,12 +104,16 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return
 
     def log_request(self, code="-", size="-"):
-        if self.path not in ("/health", "/results/latest.json?pretty=1"):
+        if self.path not in ("/health", "/preview/signs.json", "/results/latest.json?pretty=1"):
             super().log_request(code, size)
 
 
 class PreviewServer(ThreadingHTTPServer):
-    def __init__(self, address, latest, *, latest_result: LatestFrame | None = None):
+    def __init__(
+        self, address, latest, *, latest_result: LatestFrame | None = None,
+        sign_preview: LatestFrame | None = None,
+    ):
         self.latest = latest
         self.latest_result = latest_result
+        self.sign_preview = sign_preview
         super().__init__(address, PreviewHandler)
