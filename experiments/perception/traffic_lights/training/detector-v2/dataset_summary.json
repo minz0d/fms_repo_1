@@ -1,0 +1,23 @@
+{
+  "original_splits": {
+    "train": {
+      "images": 9866,
+      "background": 2488,
+      "labels": 7378
+    },
+    "val": {
+      "images": 1233,
+      "background": 311,
+      "labels": 922
+    },
+    "test": {
+      "images": 1233,
+      "background": 311,
+      "labels": 922
+    }
+  },
+  "additional_train_pairs": 2227,
+  "v2_train_images": 12093,
+  "v1_weights": "checkpoints/v1-detector.pt",
+  "v1_weights_sha256": "ad7298fb6ffbdfa19ad1be52b3a9160ef2452bcdb7eac78561f009b14a560c22"
+}

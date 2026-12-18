@@ -1,0 +1,70 @@
+name: amo-ai-interface-test
+
+x-vision: &vision
+  image: amo-ai-interface-test:local
+  pull_policy: never
+  command: ["python3", "vision.py"]
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1).close()"]
+    interval: 2s
+    timeout: 2s
+    retries: 10
+
+services:
+  ai-interface:
+    image: amo-ai-interface-ros:local
+    build:
+      context: .
+      dockerfile: Dockerfile.ros
+      args:
+        AMO_ROS_IMAGE: ${AMO_ROS_IMAGE:-osrf/ros:jazzy-desktop-full}
+    command: ["python3", "interface.py"]
+    network_mode: host
+    environment:
+      AMO_ROS_CAMERA: "1"
+      AMO_ROBOT_IDS: ${AMO_ROBOT_IDS:-pinky_de7b}
+      AMO_INTERFACE_UDP_HOST: ${AMO_UDP_BIND:-127.0.0.1}
+      AMO_INTERFACE_UDP_PORT: ${AMO_UDP_PORT:-5000}
+      AMO_INTERFACE_PREVIEW_HOST: 127.0.0.1
+      AMO_INTERFACE_PREVIEW_PORT: ${AMO_PREVIEW_PORT:-18080}
+      AMO_VISION_ENDPOINTS: '{"driving-perception":"http://127.0.0.1:${AMO_VISION_PORT_1:-18101}/infer","traffic-rules":"http://127.0.0.1:${AMO_VISION_PORT_2:-18102}/infer","direction-recognition":"http://127.0.0.1:${AMO_VISION_PORT_3:-18103}/infer"}'
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-37}
+      ROS_AUTOMATIC_DISCOVERY_RANGE: SUBNET
+      ROS_STATIC_PEERS: ${AMO_PINKY_IP:-127.0.0.1}
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os,urllib.request; port=os.environ['AMO_INTERFACE_PREVIEW_PORT']; urllib.request.urlopen('http://127.0.0.1:'+port+'/health', timeout=1).close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+    depends_on:
+      driving-perception:
+        condition: service_healthy
+      traffic-rules:
+        condition: service_healthy
+      direction-recognition:
+        condition: service_healthy
+
+  driving-perception:
+    <<: *vision
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:${AMO_VISION_PORT_1:-18101}:8000"
+    environment:
+      VISION_ID: "1"
+
+  traffic-rules:
+    <<: *vision
+    ports:
+      - "127.0.0.1:${AMO_VISION_PORT_2:-18102}:8000"
+    environment:
+      VISION_ID: "2"
+
+  direction-recognition:
+    <<: *vision
+    ports:
+      - "127.0.0.1:${AMO_VISION_PORT_3:-18103}:8000"
+    environment:
+      VISION_ID: "3"

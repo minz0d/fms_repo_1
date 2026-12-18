@@ -1,0 +1,7 @@
+path: /absolute/path/to/detector-v1-dataset
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: pedestrian_signal
+  1: vehicle_signal

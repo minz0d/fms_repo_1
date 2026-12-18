@@ -1,0 +1,7 @@
+ARG AMO_ROS_IMAGE=osrf/ros:jazzy-desktop-full
+FROM ${AMO_ROS_IMAGE}
+
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 ROS_LOG_DIR=/tmp/ros
+COPY protocol.py interface.py preview_server.py ros_ingress.py ./
+USER 10001:10001

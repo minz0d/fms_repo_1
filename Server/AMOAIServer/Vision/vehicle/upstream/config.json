@@ -1,0 +1,24 @@
+{
+  "selection": {
+    "bottom_y_min": 0.42,
+    "center_x": 0.5,
+    "far_half_width": 0.16,
+    "near_half_width": 0.32,
+    "association_iou": 0.3,
+    "association_margin": 0.08,
+    "track_expiry_s": 0.6,
+    "challenger_ratio": 1.12,
+    "switch_after_s": 0.25,
+    "tail_overlap_min": 0.7,
+    "tail_ambiguity_margin": 0.15,
+    "light_conflict_margin": 0.12
+  },
+  "body_confidence": 0.25,
+  "body_iou": 0.5,
+  "light_proposal_confidence": 0.25,
+  "photometry_override": 0.82,
+  "model_sha256": {
+    "vehicle": "201e9688b0483d3194d723c8dd27c53937fec45759cc6ae1471c01c0a1281ba5",
+    "light": "377a7cf3470886d5ddd2c039432d82ee92349f643752285ced86a55684734cd7"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "architecture": "YOLOv8n",
+  "classes": {
+    "0": "red_light",
+    "1": "light_off",
+    "2": "left_yellow",
+    "3": "right_yellow"
+  },
+  "input": "FP32 RGB NCHW 1x3x640x640, letterbox 114, divided by 255",
+  "output": "1x8x8400, xywh + four class scores",
+  "base_pretrained_sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+  "pt_sha256": "d4e7b799932f0781ff77b2ef2fa50e177e887e4d272ef7d4f8524ca3bd0e4e7c",
+  "onnx_sha256": "377a7cf3470886d5ddd2c039432d82ee92349f643752285ced86a55684734cd7",
+  "scope": "one source video; automatic labels; final pipeline development retest, not independent benchmark",
+  "limits": [
+    "far light_off cold start remains weak for pure ONNX",
+    "right_yellow recall 60% in development retest",
+    "no traffic-light challenge dataset",
+    "no real body-occlusion or multicar validation"
+  ],
+  "source_zip_sha256": "de0ef1acd228a1bcabbcfebbbecf9da47ed443346055cc1ec9c1fbdf5152119d"
+}

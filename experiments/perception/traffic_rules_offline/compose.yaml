@@ -1,0 +1,22 @@
+name: taxi-traffic-rules
+
+services:
+  traffic-rules:
+    build: .
+    user: "${TAXI_UID:-1000}:${TAXI_GID:-1000}"
+    volumes:
+      - ./aihub188/trafficlight:/models/aihub188:ro
+      - ./images:/images:ro
+      - ./speed_signs/models:/models/speed_signs:ro
+      - ./speed_signs/images:/inputs/speed_signs:ro
+      - ./speed_signs/videos:/inputs/speed_sign_videos:ro
+      - ./speed_signs/results:/outputs/speed_signs
+      - ./traffic_lights/models:/models/traffic_lights:ro
+      - ./traffic_lights/images:/inputs/traffic_lights:ro
+      - ./traffic_lights/videos:/inputs/traffic_light_videos:ro
+      - ./traffic_lights/results:/outputs/traffic_lights
+    command:
+      - --checkpoint
+      - /models/aihub188/epoch=5-step=113.ckpt
+      - --image
+      - /models/aihub188/sample/red/14_3_007140_0089 0.png

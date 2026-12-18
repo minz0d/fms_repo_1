@@ -202,7 +202,7 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 
 ### 신호등·속도 표지를 AI Interface PC에서 받기
 
-실제 보드의 신호등(ESP32)은 혼자 돌아 네트워크로 상태를 알려 주지 않습니다. 그래서 비전 팀의 AI Interface PC(`experiments/ai_interface/udp`)가 카메라 영상에서 신호등 색과 속도 표지를 찾고, 결과를 주행 노트북에 HTTP로 보냅니다.
+실제 보드의 신호등(ESP32)은 혼자 돌아 네트워크로 상태를 알려 주지 않습니다. 그래서 비전 팀의 AI Interface PC(`Server/AMOAIServer/udp`)가 카메라 영상에서 신호등 색과 속도 표지를 찾고, 결과를 주행 노트북에 HTTP로 보냅니다.
 
 - 카메라는 한 프로그램만 열 수 있으므로 Pinky의 `camera_sender`가 같은 프레임을 노트북(UDP 47000, 자체 형식)과 AI PC(UDP 5002, AMO2 형식, 초당 10장까지)에 함께 보냅니다. AI PC의 `run.sh --sender-only`는 쓰지 않습니다.
 - 로봇 이름은 `pinky_<차량 번호>`(예: `pinky_1`)로 AI PC에 갑니다.
