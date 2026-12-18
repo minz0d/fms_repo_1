@@ -19,6 +19,7 @@ from pinky_wall_parking_maneuver.lot_map import load_lot  # 지도
 from pinky_wall_parking_maneuver.lot_real_args import real_nodes  # 노드 목록
 from pinky_wall_parking_maneuver.search_params import DEFAULTS  # 탐색 기본값
 from pinky_wall_parking_maneuver.speed_scale import KEYS, speed_params  # 시험 대상
+from test_lot_real_args import CAM  # 실물 카메라 파일 (lead_min 계산)
 
 LOT = load_lot(
     Path(__file__).parents[2] / 'pinky_wall_parking_sim/config/lot_v28_map.yaml'
@@ -41,7 +42,7 @@ def nodes_at(speed, park=None):
     """Return {node name: parameters} of lot_real with the speed arguments."""
     arg = ARG if speed is None else {**ARG, 'speed': speed}
     arg = arg if park is None else {**arg, 'park_speed': park}
-    nodes, drive = real_nodes(LOT, arg, '/cam.yaml', -2.2)
+    nodes, drive = real_nodes(LOT, arg, CAM, -2.2)
     return {**{name: p for _, name, p in nodes}, 'lot_drive': drive}
 
 

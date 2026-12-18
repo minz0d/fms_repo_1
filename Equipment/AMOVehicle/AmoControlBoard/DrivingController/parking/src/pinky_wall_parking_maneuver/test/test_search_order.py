@@ -145,3 +145,23 @@ def test_scans_dropped_after_the_search_ends():
     n.on_image(msg(1.0))
     assert [c[0] for c in n.core.calls] == ['image']
     assert not n.waiting
+
+
+def test_a_search_end_tells_what_came_in():
+    # 실물 12-17: 영상 0 장으로 줄 끝까지 달린 탐색 -> 끝날 때 받은·쓴 입력 수를 한 줄 남김
+    n, said = Fake(), []
+    n.get_logger = lambda: NS(info=said.append)
+    n.sender = NS(last=None)
+    n.p['min_scans'] = 3
+    n.take_skip()  # 탐색 시작
+    n.on_odom(odom_msg(1.0, 0.0))
+    n.on_scan(msg(1.0))
+    for t in (1.1, 1.4):
+        n.t = t
+        n.on_image(msg(t))  # 쓴 스캔이 3 장이 안 돼 버려짐
+    assert not said  # 탐색 중에는 조용함
+    n.phase = 'END'
+    n.on_odom(odom_msg(1.5, 0.0))
+    n.on_odom(odom_msg(1.6, 0.0))
+    want = 'search inputs: scans 1 (used 1), images 2 (used 0), lidar mount known'
+    assert said == [want]

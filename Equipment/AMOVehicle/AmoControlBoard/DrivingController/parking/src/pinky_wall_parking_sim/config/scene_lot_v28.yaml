@@ -3,6 +3,8 @@
 # 출발 = 입구 추월·주행 차로 (1.75, 1.029), -x. 만든 스크립트: lot_scene.py (선·기둥·화살표 값은 v28 도면과 같음)
 name: lot_v28
 board: {x: [0.0, 1.8], y: [0.0, 1.5], color: black}
+floors:  # 입구 밖 출발 자리 (입구 화살표 뒤 0.4 m, 실물도 같은 검은 바닥. entry_back 출발용)
+- {x: [1.8, 2.2], y: [0.96, 1.5], color: black}
 boxes:
 - {name: wall_top, center: [0.9, 1.52, 0.075], size: [1.88, 0.04, 0.15], color: gray}
 - {name: wall_bottom, center: [0.9, -0.02, 0.075], size: [1.88, 0.04, 0.15], color: gray}

@@ -6,6 +6,8 @@
       SearchCore.image (칸 확정이면 STOP; 영상 간격·찍힌 시각 자세·풀기 = shot, 직각 탐색의 확정 뒤
       다시 재기도 씀). 다시 시작할 때 지난번에 넘긴 칸 = 주차 계획 실패 칸 -> 건너뜀 (take_skip, slot_skip).
       (slot_search_node / perp_search_node 가 상속, 파일 200 줄 규칙)
+      탐색이 끝나면 그 탐색에 받은·쓴 스캔과 영상 수, 라이다 자리를 한 줄 남김 (tell_inputs; 실물 12-17:
+      직각 탐색 노드가 영상 0 장으로 줄 끝까지 달렸는데 무엇이 안 왔는지 기록이 없었음).
 방법: 노드는 실행 줄 1 개 (run 기본). 콜백은 차례로 돌고 lock 은 늘 비어 있어 스캔은 받는 즉시, 영상은
       image_period 마다 처리 = 12-14 까지와 같은 방식.
       (12-15 메인 PC: 실행 줄 2 개 (영상 줄 img_group + 센서 줄) 에서 영상 처리가 초당 3.9 -> 0.9~1.9
@@ -43,6 +45,8 @@ from pinky_wall_parking_maneuver.ros_helpers import (
     to_rgb,  # 영상 -> rgb
 )
 
+GOT = ('scan', 'image', 'used')  # 받은 스캔, 받은 영상, 쓴 영상
+
 
 class SearchInputs:
     """Sensor callbacks of the search; images on their own line (mixin for the search
@@ -57,6 +61,7 @@ class SearchInputs:
         self.img_group, self.img_t = MutuallyExclusiveCallbackGroup(), -1e9
         # 건너뛸 칸 (odom), 줄 탐색 처음 출발 (평행 max_dist 기준, take_skip)
         self.skips, self.origin = [], None
+        self.got, self.live = dict.fromkeys(GOT, 0), False  # 받은 입력 수, 탐색 중
 
     def take_skip(self):
         """At a search start (after self.core is made): a slot handed over since the
@@ -65,6 +70,7 @@ class SearchInputs:
         same row again (keep self.origin).
         """
         last, self.sender.last = self.sender.last, None
+        self.got, self.live = dict.fromkeys(GOT, 0), True  # 이 탐색의 입력을 셈
         self.skips += [] if last is None else [last]
         self.core.skip = [relative(self.start, s) for s in self.skips]  # 탐색 기준
         return last is not None
@@ -76,10 +82,24 @@ class SearchInputs:
             yaw_of(msg.pose.pose.orientation),
         )
         self.hist.append((stamp(msg), *self.odom))
+        if self.live and self.phase != 'CRUISE':  # 탐색이 끝남 (확정 / 줄 끝 / 실패)
+            self.tell_inputs()
+
+    def tell_inputs(self):
+        """Log once what came in during the search that just ended: a search that got
+        no scan, no lidar mount (tf) or no image drives on without seeing anything.
+        """
+        self.live, g = False, self.got
+        self.get_logger().info(
+            f'search inputs: scans {g["scan"]} (used {self.core.scans}), images '
+            f'{g["image"]} (used {g["used"]}), lidar mount '
+            f'{"known" if self.lidar else "unknown"}'
+        )
 
     def on_scan(self, msg):
         if self.odom is None or self.phase != 'CRUISE':
             return
+        self.got['scan'] += 1
         self.waiting.append(msg)
         if self.lock.acquire(blocking=False):  # 바쁘면 영상 줄이 끝에 처리 (drain)
             try:
@@ -125,8 +145,11 @@ class SearchInputs:
 
     def on_image(self, msg):
         c = self.core
-        if self.phase != 'CRUISE' or self.odom is None or c.scans < self.p['min_scans']:
+        if self.phase != 'CRUISE' or self.odom is None:
             return
+        self.got['image'] += 1
+        if c.scans < self.p['min_scans']:
+            return  # 스캔을 min_scans 장 쓰기 전의 영상은 버림
         with self.lock:
             try:
                 self.drain()  # 이 영상 전에 받은 스캔부터
@@ -142,6 +165,7 @@ class SearchInputs:
             or (got := self.shot(msg)) is None
         ):
             return
+        self.got['used'] += 1
         done = c.image(*got, self.now())  # 선 지도, 차선, 후보, 확정, 줄 끝
         for text in c.log:
             self.get_logger().info(text)

@@ -17,16 +17,17 @@
 import math  # 각도
 
 # --- 외부 라이브러리 ---------------------------------------------------------------
+import numpy as np  # 무작위 자세
 import pytest  # 자세별 시험
 import yaml  # 장면 파일
 from lot_drive_helpers import MAP, ODOM0, run  # 지도, odom 원점, 단륜차 주행
 from obstacle_helpers import parked_box  # 세워 둔 차 상자 (위치를 아는 시험 장면)
 
 # --- 이 패키지 ---------------------------------------------------------------------
-from pinky_wall_parking_maneuver.car_path import CarParams  # 회전 반경
+from pinky_wall_parking_maneuver.car_path import CarParams, plan  # 회전 반경, 경로
 from pinky_wall_parking_maneuver.lot_drive import LotDrive  # 시험 대상
 from pinky_wall_parking_maneuver.lot_map import load_lot  # 지도
-from pinky_wall_parking_maneuver.lot_route import exit_goal, legs  # 길 순서, 출구
+from pinky_wall_parking_maneuver.lot_route import exit_goal, forward, legs  # 길, 직진
 from pinky_wall_parking_maneuver.obstacles import (
     Obb,  # 상자
     ObsParams,  # 차체 크기
@@ -126,3 +127,26 @@ def test_guard_is_ignored_outside_map_drives(lot):
     d = LotDrive(lot, 'parallel', 0.49)
     d.block('guard: object ahead')  # IDLE: 기록 안 함
     assert d.records == []
+
+
+def test_a_goal_straight_ahead_always_has_a_forward_path():
+    rng = np.random.default_rng(0)  # odom 원점·방향은 회차마다 다름 = 잡음 부호도 다름
+    for _ in range(400):
+        x, y, a = rng.uniform(-2, 2), rng.uniform(-2, 2), rng.uniform(-7, 7)
+        d = rng.uniform(0.2, 1.5)
+        goal = (x + d * math.cos(a), y + d * math.sin(a), a)
+        gears = forward((x, y, a), goal, CarParams())
+        assert gears is not None and len(gears) == 1, (x, y, a, d)
+        assert np.hypot(*(gears[0][0][-1, :2] - goal[:2])) < 1e-9
+
+
+def test_forward_paths_off_the_straight_line_are_the_planner_paths():
+    for odom, goal in (
+        ((0.1, 0.2, 2.0), (-0.3, 0.5, 3.0)),
+        ((1.0, 1.1, -1.57), (1.3, 0.4, 0.0)),
+    ):
+        want = plan(odom, goal, CarParams(), final_dir=1)
+        got = forward(odom, goal, CarParams())
+        assert got is not None and len(got) == len(want)
+        for (g, d), (w, e) in zip(got, want, strict=True):
+            assert d == e and np.allclose(g[:, :2], w[:, :2], atol=1e-9)

@@ -14,8 +14,10 @@
 - 출발: 지도 start. seed 가 있으면 x, y 각 ±jitter_xy m, 방향 ±jitter_deg deg 안에서 고르게 흔듦
   (같은 seed = 같은 출발). 로봇은 흔든 값을 모르고 지도 start 에 있다고 봄 = 손으로 놓는 실물
 인자: map (기본 lot_v28_map.yaml), park_type, row (PAR), slot (평가 정답 칸, 비우면 줄의 첫 칸),
-      lead_max, seed, jitter_xy, jitter_deg, perp_search (true = 직각 칸 카메라 탐색 3b),
-      rows, cand_noise (true = 칸 후보 실물 잡음, 난수 = crc32(조건 + seed), lot_par_noisy.sh).
+      lead_max, entry_back (출발 = 입구 화살표 꼬리 뒤 m, 기본 0), seed, jitter_xy, jitter_deg,
+      arrows (true = 바닥 화살표 보기, fix = 입구에서 자세도 고침), perp_search (true = 직각 칸 카메라 탐색 3b),
+      rows, center (true = rows 의 입구 차로 줄을 가운데 주행하며 라이다로 고름),
+      cand_noise (true = 칸 후보 실물 잡음, 난수 = crc32(조건 + seed), lot_par_noisy.sh).
       PASS 인자 (decider, policy_file, line_model, parked, pick, entry_gear, ...) 는 준 것만
       slot_parallel_sim 으로 넘김 (비우면 그 launch 기본값. 조건 묶음 = tools/sim/cases/lot_par.sh)
 실행: ros2 launch pinky_wall_parking_maneuver lot_sim.launch.py parked:=1,2 pick:=1 \
@@ -27,7 +29,6 @@
 # --- 표준 라이브러리 ---------------------------------------------------------------
 import importlib.util  # 시뮬 launch 의 주행 모델 표
 import os  # 경로 결합
-import zlib  # 잡음 seed (조건 + 회차)
 
 # --- ROS 2 launch ------------------------------------------------------------------
 from ament_index_python.packages import get_package_share_directory  # 패키지 설치 경로
@@ -47,11 +48,14 @@ from launch_ros.parameter_descriptions import ParameterValue  # 글자 파라미
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.lot_map import load_lot  # 지도
 from pinky_wall_parking_maneuver.lot_sim_args import (
+    drive_params,  # lot_drive 노드 파라미터
     jitter,  # 출발 흔들기
+    noise_seed,  # 칸 후보 잡음 seed
     par_case,  # 평행 줄 인자
     perp_case,  # 직각 줄 인자 (3a)
 )
 from pinky_wall_parking_maneuver.lot_sim_rows import (
+    arrow_nodes,  # 바닥 화살표 보기 노드
     more_nodes,  # 3b 탐색, 줄 선택 룰 추가 노드
     rows_case,  # 줄 선택 룰 인자
 )
@@ -64,6 +68,9 @@ OWN = [
     ('perp_search', 'false'),
     ('rows', ''),
     ('lead_max', '0.49'),
+    ('entry_back', '0.0'),  # 출발을 입구 화살표 꼬리 뒤로 (m, 화살표 보고 주행 = 0.4)
+    ('arrows', 'false'),  # true = 바닥 화살표 보기 (기록), fix = 입구에서 자세도 고침
+    ('center', 'false'),  # true = 입구 차로 가운데를 달리며 라이다로 줄 고르기 (rows)
     ('seed', ''),
     ('jitter_xy', '0.0'),
     ('jitter_deg', '0.0'),
@@ -90,16 +97,6 @@ PASS = [
 ]  # 준 것만 시뮬 launch 로 (기본값은 거기)
 
 
-def noise_seed(arg):
-    """Return the candidate-noise seed (-1 = off): crc32 of the case and the run seed,
-    so each case and run gets its own noise and a rerun gets the same.
-    """
-    if arg['cand_noise'].lower() != 'true':
-        return -1
-    key = f'{arg["parked"]}|{arg["slot"]}|{arg["entry_gear"]}|{arg["seed"]}'
-    return zlib.crc32(key.encode())
-
-
 def sim_launch():
     """Return the path and the module of slot_parallel_sim.launch.py (its DRIVES table =
     cmd_vel topic per model).
@@ -122,7 +119,7 @@ def setup(context):
     path = os.path.join(
         get_package_share_directory('pinky_wall_parking_sim'), 'config', arg['map']
     )
-    lot = load_lot(path)
+    lot = load_lot(path, float(arg['entry_back']))
     jit = jitter(arg)  # 출발 흔들기 (seed)
     case = perp_case if arg['row'] in lot.perp else par_case  # 직각 (3a) / 평행
     extra, text = (rows_case if arg['rows'].strip() else case)(lot, arg, jit)
@@ -151,20 +148,13 @@ def setup(context):
         remappings=[('cmd_vel', mod.DRIVES[model]), ('scan', scan)],
         parameters=[
             {
-                'use_sim_time': True,
-                'map_file': path,
-                'park_type': arg['park_type'],
-                'lead_max': float(arg['lead_max']),
-                'slot': arg['slot'],  # 줄 이름 (N) 은 ROS 파라미터 YAML 에서 bool
-                'perp_search': extra.get('search') == 'perp',
+                **drive_params(arg, path, extra, yaw_off, near),
                 # 줄 선택 룰 (준 때만. 글자로 고정: N 한 글자는 YAML 에서 bool)
                 **(
                     {'rows': ParameterValue(arg['rows'], value_type=str)}
                     if arg['rows']
                     else {}
                 ),
-                'laser_yaw_offset_deg': yaw_off,
-                'near_correction': near,
             }
         ],
     )
@@ -177,7 +167,10 @@ def setup(context):
             remappings=[('cmd_vel', mod.DRIVES[model]), ('scan', scan), *rename],
             parameters=[params],
         )
-        for exe, name, rename, params in more_nodes(lot, arg, extra, yaw_off, near)
+        for exe, name, rename, params in [
+            *more_nodes(lot, arg, extra, yaw_off, near),
+            *arrow_nodes(arg, yaw_off, near),
+        ]
     ]
     return [
         IncludeLaunchDescription(

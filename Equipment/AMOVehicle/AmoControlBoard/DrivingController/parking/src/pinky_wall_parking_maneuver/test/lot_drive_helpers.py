@@ -13,6 +13,10 @@ from pinky_wall_parking_maneuver.pose_math import (
     compose,  # 자세 곱
     relative,  # 상대 자세
 )
+from pinky_wall_parking_maneuver.search_params import DEFAULTS  # 확정 허용 오차
+
+# --- 외부 라이브러리 ---------------------------------------------------------------
+from pinky_wall_parking_vision.arrow_find import ArrowEye  # 카메라 믿을 거리
 
 MAP = (
     Path(__file__).resolve().parents[2]
@@ -21,6 +25,10 @@ MAP = (
     / 'lot_v28_map.yaml'
 )
 ODOM0, DT = (3.0, -2.0, 0.7), 0.05  # 지도와 다른 odom 원점, 주기
+CAM = Path(__file__).resolve().parents[2] / 'pinky_wall_parking_vision/config'
+LEAD = ArrowEye(
+    str(CAM / 'camera_pinky1.yaml'), DEFAULTS['confirm_tol']
+).far  # 실물 lead_min (lot_real_args)
 
 
 def asked(d):
