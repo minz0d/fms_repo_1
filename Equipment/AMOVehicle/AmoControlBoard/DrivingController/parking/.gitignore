@@ -1,0 +1,11 @@
+build/
+install/
+log/
+runs/
+datasets/
+__pycache__/
+*.pyc
+.vscode/
+
+# test inputs for tools/real tests
+!tools/real/test_data/*.log

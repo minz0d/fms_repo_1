@@ -1,9 +1,0 @@
-<?xml version="1.0"?>
-<package format="3">
-  <name>amode_driving</name>
-  <version>0.0.0</version>
-  <description>AMoDE Driving Controller</description>
-  <maintainer email="maintainers@example.invalid">AMoDE contributors</maintainer>
-  <license>TODO</license>
-  <!-- Declare the build type and dependencies with the implementation. -->
-</package>

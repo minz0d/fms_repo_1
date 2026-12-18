@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 
 from common.drive_results import TRAFFIC_SERVICES, validate_floor
 from common.protocol import ALL_VISIONS, digest
+
 from server.interface import (
     CAMERA_IDLE_SECONDS,
     LIVE_QUEUE_SECONDS,

@@ -1,0 +1,7 @@
+[slot_search_node-1] [INFO] [1796578297.919949114] [slot_search]: slot search CRUISE
+[slot_search_node-1] [INFO] [1796578321.324763922] [slot_search]: slot search STOP
+[slot_search_node-1] [INFO] [1796578321.330693839] [slot_search]: goal slot (3.323, -5.677, -60.5 deg, side 1), from start (0.909, -0.199), length 0.230, width 0.125, cars 18, {'lane': 'cam', 'curb': 'cam', 'near': 'std', 'far': 'cam', 'check': 'cam+lidar'}
+[slot_search_node-1] [INFO] [1796578321.331458059] [slot_search]: slot search DONE
+[slot_parallel_node-2] [INFO] [1796578324.037460196] [slot_parallel]: plan ok in 2.7 s (in-slot + settle 2.6 s), gears 11, slot 0.230 x 0.125 m | slot (3.210, -5.477): neighbor 30.5 mm away; slot (3.437, -5.877): neighbor 2.3 mm away
+[slot_parallel_node-2] [INFO] [1796578358.162386656] [slot_parallel]: DRIVE end (odom): x +2.2 y +0.1 mm, yaw +0.48 deg, line intrusion 0.0 mm
+[slot_parallel_node-2] [INFO] [1796578358.166976235] [slot_parallel]: slot parallel DONE

@@ -248,11 +248,11 @@ node_modules/
 *.mcap
 
 # SignalKit firmware: local Wi-Fi credentials and agent address (copy secrets.example.h).
-/Device/SignalKit/SignalController/LEDController/secrets.h
+/Equipment/SignalKit/SignalController/LEDController/secrets.h
 
 # ROS 2 colcon outputs when building packages from the repository root.
 /install/
 /log/
 
 # Third-party firmware libraries unpacked locally for the SignalKit build profile.
-/Device/SignalKit/third_party/
+/Equipment/SignalKit/third_party/

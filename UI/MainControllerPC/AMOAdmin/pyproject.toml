@@ -1,0 +1,44 @@
+[project]
+name = "amo-admin"
+version = "0.1.0"
+description = "AMoDE FMS and admin desktop app (PyQt6)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "amode-map",
+    "PyQt6==6.12.1",
+]
+
+[tool.uv.sources]
+amode-map = { path = "../../../maps", editable = true }
+
+[project.scripts]
+amo-admin = "amo_admin.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-qt==4.5.0",
+    "ruff==0.14.4",
+]
+
+[build-system]
+requires = ["hatchling==1.28.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["amo_admin"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+qt_api = "pyqt6"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]

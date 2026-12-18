@@ -1,0 +1,24 @@
+# src/pinky_wall_parking_sim/config/scene_line_parallel_230_dark_w10_slots.yaml - 칸 3 개 모두에 핑키, 채울 칸은 launch 에서 고름
+#
+# 검은 판 + 흰 선 10 mm (실물 판과 같은 색·선 폭). 칸 배치는 scene_line_parallel_230 과 같음 (230 x 120 mm 칸 3 개).
+# 채울 칸 고르기: launch 인자 parked (번호 = 아래 parked 순서, 0 = 앞 칸 A, 1 = 가운데 칸 B, 2 = 뒤 칸 C)
+#   parked:=0,2 = 앞뒤 칸에 핑키 (가운데 빈 칸, 기존 장면과 같음), parked:=1,2 = 앞 칸만 빔, parked:=none = 모두 빔
+# 장면 좌표 (m): 로봇 출발 = 원점, +x 방향 (차선). 칸은 차선 오른쪽, 길이 방향 = +x.
+#   칸 중심 x 0.370 (A) / 0.600 (B) / 0.830 (C), y -0.200. 연석 쪽 선 y -0.260, 차선 쪽 선 y -0.140.
+#   세워 둔 핑키 = 칸 가운데 (차체 중심 = 칸 중심 -> base_footprint x = 칸 중심 + 0.017).
+# 라인 = 바닥 표시만 (충돌·라이다 없음), 폭 10 mm.
+name: line_parallel_230_dark_w10_slots
+board: {x: [-0.40, 1.40], y: [-0.32, 0.50], color: black}
+boxes: []
+lines:
+  - {name: curb_line, p0: [0.255, -0.260], p1: [0.945, -0.260], color: white, width: 0.010}
+  - {name: lane_line, p0: [0.255, -0.140], p1: [0.945, -0.140], color: white, width: 0.010}
+  - {name: div_0, p0: [0.255, -0.260], p1: [0.255, -0.140], color: white, width: 0.010}
+  - {name: div_1, p0: [0.485, -0.260], p1: [0.485, -0.140], color: white, width: 0.010}
+  - {name: div_2, p0: [0.715, -0.260], p1: [0.715, -0.140], color: white, width: 0.010}
+  - {name: div_3, p0: [0.945, -0.260], p1: [0.945, -0.140], color: white, width: 0.010}
+parked:
+  - {x: 0.387, y: -0.200, yaw_deg: 0}
+  - {x: 0.617, y: -0.200, yaw_deg: 0}
+  - {x: 0.847, y: -0.200, yaw_deg: 0}
+start: {x: 0.0, y: 0.0, yaw_deg: 0}

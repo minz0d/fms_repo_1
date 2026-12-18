@@ -1,0 +1,20 @@
+# src/pinky_wall_parking_sim/config/scene_line_parallel_230_box_slot.yaml - 230 mm 칸, 가운데 칸에 상자 (찬 칸 판단 확인)
+#
+# scene_line_parallel_230.yaml 과 같은 배치 (가운데 칸 중심 (0.600, -0.200), 앞뒤 칸에 세워 둔 핑키).
+# 가운데 칸에 상자 100 x 80 mm, 높이 180 mm (라이다 스캔 높이 약 125 mm 보다 높음) -> 빈 칸 없음.
+# 기대: 탐색이 가운데 칸을 고르지 않고 (skip 이유 occupied) max_dist 까지 간 뒤 FAIL (정지).
+name: line_parallel_230_box_slot
+board: {x: [-0.40, 1.40], y: [-0.32, 0.50]}
+boxes:
+  - {name: slot_box, center: [0.600, -0.200, 0.090], size: [0.100, 0.080, 0.180], color: gray}
+lines:
+  - {name: curb_line, p0: [0.255, -0.260], p1: [0.945, -0.260]}
+  - {name: lane_line, p0: [0.255, -0.140], p1: [0.945, -0.140]}
+  - {name: div_0, p0: [0.255, -0.260], p1: [0.255, -0.140]}
+  - {name: div_1, p0: [0.485, -0.260], p1: [0.485, -0.140]}
+  - {name: div_2, p0: [0.715, -0.260], p1: [0.715, -0.140]}
+  - {name: div_3, p0: [0.945, -0.260], p1: [0.945, -0.140]}
+parked:
+  - {x: 0.387, y: -0.200, yaw_deg: 0}
+  - {x: 0.847, y: -0.200, yaw_deg: 0}
+start: {x: 0.0, y: 0.0, yaw_deg: 0}

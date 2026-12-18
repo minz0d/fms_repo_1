@@ -12,8 +12,10 @@ from time import monotonic
 from common.drive_results import TRAFFIC_SERVICES
 from common.preview_server import LatestFrame, PreviewServer
 from common.protocol import ALL_VISIONS, MAX_DATAGRAM_BYTES, image_type
+
 from server.drive_http import DriveHttp
-from server.interface import Receiver, forward
+from server.interface import forward
+from server.receiver import Receiver
 from server.traffic_vision import TrafficVision, request_traffic
 
 

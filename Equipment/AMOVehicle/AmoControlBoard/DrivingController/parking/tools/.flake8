@@ -1,0 +1,5 @@
+[flake8]
+extend-ignore = B902,C816,D100,D101,D102,D103,D104,D105,D106,D107,D203,D212,D404,I202,E221,Q000,D400,D205,D213,D415,E203,I100,I101,I201,CNL100
+import-order-style = google
+application-import-names = bag_case,cam_check,cam_extrinsic,bag_decode,bag_draw,bag_read,search_eval,synth_search,search_snap,search_trace,run_summary,table,lot_summary,pinky_wall_parking_maneuver,pinky_wall_parking_perception,pinky_wall_parking_vision,pinky_wall_parking_sim
+max-line-length = 88

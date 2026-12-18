@@ -1,5 +1,0 @@
-server:
-  address: ${SERVER_ADDRESS:127.0.0.1}
-  port: ${SERVER_PORT:18085}
-amo:
-  if02-port: ${AMO_WEB_TCP_PORT:18086}

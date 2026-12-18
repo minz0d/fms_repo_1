@@ -1,0 +1,95 @@
+# scene_lot_v28.yaml - 주차장 v28 (판 5 장 1800 x 1500, 칸 24, 기둥 6, 화살표 4: 입구·U 턴 꺾음 둘·출구). 좌표 = 판 왼쪽 아래 원점 (m).
+# parked 순서: 0~2 = 칸 A·B·C, 3~9 = P1~P7, 10~16 = M1~M7, 17~23 = N1~N7 (launch parked:=none / 0,5,12 ...)
+# 출발 = 입구 추월·주행 차로 (1.75, 1.029), -x. 만든 스크립트: lot_scene.py (선·기둥·화살표 값은 v28 도면과 같음)
+name: lot_v28
+board: {x: [0.0, 1.8], y: [0.0, 1.5], color: black}
+floors:  # 입구 밖 출발 자리 (입구 화살표 뒤 0.4 m, 실물도 같은 검은 바닥. entry_back 출발용)
+- {x: [1.8, 2.2], y: [0.96, 1.5], color: black}
+boxes:
+- {name: wall_top, center: [0.9, 1.52, 0.075], size: [1.88, 0.04, 0.15], color: gray}
+- {name: wall_bottom, center: [0.9, -0.02, 0.075], size: [1.88, 0.04, 0.15], color: gray}
+- {name: wall_left, center: [-0.02, 0.75, 0.075], size: [0.04, 1.5, 0.15], color: gray}
+- {name: wall_right_low, center: [1.82, 0.12, 0.075], size: [0.04, 0.24, 0.15], color: gray}
+- {name: divider, center: [1.8, 0.79, 0.075], size: [0.08, 0.34, 0.15], color: gray}
+- {name: pillar_0, center: [0.57, 0.2, 0.075], size: [0.04, 0.04, 0.15], color: gray}
+- {name: pillar_1, center: [0.57, 0.78, 0.075], size: [0.04, 0.04, 0.15], color: gray}
+- {name: pillar_2, center: [1.23, 0.2, 0.075], size: [0.04, 0.04, 0.15], color: gray}
+- {name: pillar_3, center: [1.23, 0.78, 0.075], size: [0.04, 0.04, 0.15], color: gray}
+- {name: pillar_4, center: [1.74, 0.2, 0.075], size: [0.04, 0.04, 0.15], color: gray}
+- {name: pillar_5, center: [1.74, 0.78, 0.075], size: [0.04, 0.04, 0.15], color: gray}
+lines:
+- {name: curb, p0: [0.36, 1.45], p1: [1.08, 1.45], width: 0.01, color: white}
+- {name: lane, p0: [0.36, 1.32], p1: [1.08, 1.32], width: 0.01, color: white}
+- {name: par_div_0, p0: [0.36, 1.32], p1: [0.36, 1.45], width: 0.01, color: white}
+- {name: par_div_1, p0: [0.6, 1.32], p1: [0.6, 1.45], width: 0.01, color: white}
+- {name: par_div_2, p0: [0.84, 1.32], p1: [0.84, 1.45], width: 0.01, color: white}
+- {name: par_div_3, p0: [1.08, 1.32], p1: [1.08, 1.45], width: 0.01, color: white}
+- {name: P_div_0, p0: [0.6, 0.04], p1: [0.6, 0.22], width: 0.01, color: white}
+- {name: P_div_1, p0: [0.75, 0.04], p1: [0.75, 0.22], width: 0.01, color: white}
+- {name: P_div_2, p0: [0.9, 0.04], p1: [0.9, 0.22], width: 0.01, color: white}
+- {name: P_div_3, p0: [1.05, 0.04], p1: [1.05, 0.22], width: 0.01, color: white}
+- {name: P_div_4, p0: [1.2, 0.04], p1: [1.2, 0.22], width: 0.01, color: white}
+- {name: P_div_5, p0: [1.26, 0.04], p1: [1.26, 0.22], width: 0.01, color: white}
+- {name: P_div_6, p0: [1.41, 0.04], p1: [1.41, 0.22], width: 0.01, color: white}
+- {name: P_div_7, p0: [1.56, 0.04], p1: [1.56, 0.22], width: 0.01, color: white}
+- {name: P_div_8, p0: [1.71, 0.04], p1: [1.71, 0.22], width: 0.01, color: white}
+- {name: M_div_0, p0: [0.6, 0.6], p1: [0.6, 0.78], width: 0.01, color: white}
+- {name: M_div_1, p0: [0.75, 0.6], p1: [0.75, 0.78], width: 0.01, color: white}
+- {name: M_div_2, p0: [0.9, 0.6], p1: [0.9, 0.78], width: 0.01, color: white}
+- {name: M_div_3, p0: [1.05, 0.6], p1: [1.05, 0.78], width: 0.01, color: white}
+- {name: M_div_4, p0: [1.2, 0.6], p1: [1.2, 0.78], width: 0.01, color: white}
+- {name: M_div_5, p0: [1.26, 0.6], p1: [1.26, 0.78], width: 0.01, color: white}
+- {name: M_div_6, p0: [1.41, 0.6], p1: [1.41, 0.78], width: 0.01, color: white}
+- {name: M_div_7, p0: [1.56, 0.6], p1: [1.56, 0.78], width: 0.01, color: white}
+- {name: M_div_8, p0: [1.71, 0.6], p1: [1.71, 0.78], width: 0.01, color: white}
+- {name: N_div_0, p0: [0.6, 0.78], p1: [0.6, 0.96], width: 0.01, color: white}
+- {name: N_div_1, p0: [0.75, 0.78], p1: [0.75, 0.96], width: 0.01, color: white}
+- {name: N_div_2, p0: [0.9, 0.78], p1: [0.9, 0.96], width: 0.01, color: white}
+- {name: N_div_3, p0: [1.05, 0.78], p1: [1.05, 0.96], width: 0.01, color: white}
+- {name: N_div_4, p0: [1.2, 0.78], p1: [1.2, 0.96], width: 0.01, color: white}
+- {name: N_div_5, p0: [1.26, 0.78], p1: [1.26, 0.96], width: 0.01, color: white}
+- {name: N_div_6, p0: [1.41, 0.78], p1: [1.41, 0.96], width: 0.01, color: white}
+- {name: N_div_7, p0: [1.56, 0.78], p1: [1.56, 0.96], width: 0.01, color: white}
+- {name: N_div_8, p0: [1.71, 0.78], p1: [1.71, 0.96], width: 0.01, color: white}
+- {name: MN_back_0, p0: [0.6, 0.78], p1: [1.2, 0.78], width: 0.01, color: white}
+- {name: MN_back_1, p0: [1.26, 0.78], p1: [1.71, 0.78], width: 0.01, color: white}
+- {name: arrow_entry, p0: [1.7, 1.135], p1: [1.58, 1.135], width: 0.01, color: white}
+- {name: arrow_entry_h+1, p0: [1.58, 1.135], p1: [1.603, 1.1157], width: 0.01, color: white}
+- {name: arrow_entry_h-1, p0: [1.58, 1.135], p1: [1.603, 1.1543], width: 0.01, color: white}
+- {name: arrow_uturn_in_a, p0: [0.36, 1.135], p1: [0.24, 1.135], width: 0.01, color: white}
+- {name: arrow_uturn_in_b, p0: [0.24, 1.135], p1: [0.24, 1.025], width: 0.01, color: white}
+- {name: arrow_uturn_in_b_h+1, p0: [0.24, 1.025], p1: [0.2593, 1.048], width: 0.01, color: white}
+- {name: arrow_uturn_in_b_h-1, p0: [0.24, 1.025], p1: [0.2207, 1.048], width: 0.01, color: white}
+- {name: arrow_uturn_out_a, p0: [0.24, 0.49], p1: [0.24, 0.37], width: 0.01, color: white}
+- {name: arrow_uturn_out_b, p0: [0.24, 0.37], p1: [0.36, 0.37], width: 0.01, color: white}
+- {name: arrow_uturn_out_b_h+1, p0: [0.36, 0.37], p1: [0.337, 0.3893], width: 0.01, color: white}
+- {name: arrow_uturn_out_b_h-1, p0: [0.36, 0.37], p1: [0.337, 0.3507], width: 0.01, color: white}
+- {name: arrow_exit, p0: [1.58, 0.37], p1: [1.7, 0.37], width: 0.01, color: white}
+- {name: arrow_exit_h+1, p0: [1.7, 0.37], p1: [1.677, 0.3893], width: 0.01, color: white}
+- {name: arrow_exit_h-1, p0: [1.7, 0.37], p1: [1.677, 0.3507], width: 0.01, color: white}
+parked:
+- {x: 0.943, y: 1.385, yaw_deg: 180.0}
+- {x: 0.703, y: 1.385, yaw_deg: 180.0}
+- {x: 0.463, y: 1.385, yaw_deg: 180.0}
+- {x: 0.675, y: 0.113, yaw_deg: -90.0}
+- {x: 0.825, y: 0.113, yaw_deg: -90.0}
+- {x: 0.975, y: 0.113, yaw_deg: -90.0}
+- {x: 1.125, y: 0.113, yaw_deg: -90.0}
+- {x: 1.335, y: 0.113, yaw_deg: -90.0}
+- {x: 1.485, y: 0.113, yaw_deg: -90.0}
+- {x: 1.635, y: 0.113, yaw_deg: -90.0}
+- {x: 0.675, y: 0.707, yaw_deg: 90.0}
+- {x: 0.825, y: 0.707, yaw_deg: 90.0}
+- {x: 0.975, y: 0.707, yaw_deg: 90.0}
+- {x: 1.125, y: 0.707, yaw_deg: 90.0}
+- {x: 1.335, y: 0.707, yaw_deg: 90.0}
+- {x: 1.485, y: 0.707, yaw_deg: 90.0}
+- {x: 1.635, y: 0.707, yaw_deg: 90.0}
+- {x: 0.675, y: 0.853, yaw_deg: -90.0}
+- {x: 0.825, y: 0.853, yaw_deg: -90.0}
+- {x: 0.975, y: 0.853, yaw_deg: -90.0}
+- {x: 1.125, y: 0.853, yaw_deg: -90.0}
+- {x: 1.335, y: 0.853, yaw_deg: -90.0}
+- {x: 1.485, y: 0.853, yaw_deg: -90.0}
+- {x: 1.635, y: 0.853, yaw_deg: -90.0}
+start: {x: 1.75, y: 1.029, yaw_deg: 180.0}

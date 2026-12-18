@@ -1,0 +1,66 @@
+# tools/learn/config/par_env.yaml - 평행 주차 상위 판단 빠른 환경 값 (par_env.py). 코드에 숫자를 두지 않고 여기 한 곳.
+# 근거: lot_par 45 회 녹화 (results/learn/noise_table_lot_par_2026-12-10.md), 실물 29 회 (noise_table_real_2026-12-10.md)
+row:                       # 탐색 출발 (지도 v28 평행 차로 탐색 시작 (1.373, 1.241)) 기준 칸 A·B·C
+  slots_ahead: [0.413, 0.653, 0.893]   # 칸 중심까지 앞 거리 (m) = 1.373 - (0.96, 0.72, 0.48)
+  shift_range: [-0.05, 0.25]           # 학습 때 회차마다 칸 위치를 앞뒤로 미는 범위 (m, 판 배치에 묶이지 않게)
+  boards: {lot: 0.0, mainpc: 0.19}     # 평가할 판 배치 = 칸 위치 밀림 (m): 시뮬 주차장 v28, 메인 PC 3칸 폼보드
+  slot_lat: -0.144                     # 칸 중심 옆 거리 (오른쪽 -, m)
+  slot_size: [0.24, 0.13]              # 칸 길이·폭 (m)
+  start_lat_sd: 0.004                  # 탐색 출발 옆 흔들림 (m, 출발 흔들기 ±20 mm 뒤 차로 바꿈 결과 (추정))
+drive:
+  cruise_v: 0.03                       # 탐색 속도 (m/s)
+  frame_dt: 0.24                       # 영상 한 장 간격 (s, 녹화 기록 간격)
+  row_end_at: [0.664, 0.702]           # 룰 줄 끝 신호가 켜지는 거리 범위 (m, ABC_full 3 회)
+  max_dist: 0.95                       # 탐색 한도 (m, 넘으면 실패)
+park:                                  # 주차 시간 (s, 확정 뒤 ~ 주차 끝, lot_par 평균 lot s - 탐색 끝 시각)
+  time_fwd: 35.0
+  time_rev: 60.0
+  time_exit: 79.0                      # 줄 끝 -> U 턴 -> 출구 (ABC_full lot s 102 - 탐색 23)
+rule:                                  # 룰 (search_params DEFAULTS 와 같은 값)
+  confirm_k: 6
+  confirm_tol: 0.005
+  assoc: 0.12                          # 같은 칸으로 볼 후보 거리 (m, 칸 길이 반)
+  min_hits: 3                          # 학습 정책 확정 한도: 그 칸을 이만큼 본 뒤에만 (룰은 confirm_k 6)
+noise:                                 # 후보 잡음 모양 (cand_noise.NoiseParams 필드 이름 그대로)
+  sim:                                 # 지금 시뮬 (45 회: 칸 중심 0.365 m 앞에서 보임, 앞뒤 ±1.5 좌우 ±0.5 mm)
+    {see_dist: 0.365, bias_max: 0.0, first_shift: 0.0, along_first: 0.0015, along_sd: 0.0015, across_first: 0.0006, across_sd: 0.0006, wide_p: 0.0, drop_p: 0.0, false_end_p: 0.0}
+  real: {}                             # 비우면 cand_noise.NoiseParams 기본값 (실물 표)
+obs:
+  n_cands: 3                           # 보여 줄 후보 수 (입력 비교: 3 vs 1)
+reward:
+  success: 1.0
+  fail: -1.0
+  intr_per_mm: -0.05                   # 칸 선 침범 mm 마다
+  time_per_s: -0.005                   # 걸린 시간 (탐색 + 주차) 초마다
+  bad_action: -0.01                    # 없는 후보를 확정하려 함
+outcome:                               # 주차 결과 임시 모양 (다음 단계 "주차 결과 표" 가 경로 계산으로 바꿈, 추정)
+  slack_along: 0.006                   # 이만큼까지 앞뒤로 틀린 칸이면 선 안 침범 (line_margin 6 mm)
+  slack_across: 0.003
+track:
+  max_missed: 10                       # 이 장 수 넘게 안 보인 후보는 잊음 (지나간 칸)
+table:                                 # 주차 결과 표 (outcome_table.py) 격자와 장면
+  ea_mm: [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15]  # 확정 칸 앞뒤 오차 (진행 방향 +)
+  ec_mm: [-4, -2, 0, 2, 4]                           # 옆 오차 (차선 쪽 +)
+  stop_ahead: 0.33                     # 멈춘 로봇 (base) 에서 칸 중심까지 앞 거리 (m, 확정 장 평균, 추정)
+  lane_off: 0.144                      # 칸 중심에서 로봇까지 차선 쪽 거리 (m)
+  pinky_half: [0.059, 0.055]           # 이웃 핑키 반길이·반폭 (m, 시뮬 세운 핑키, test slot_parallel_helpers)
+  cell: 0.01                           # 이웃 핑키 테두리 점 간격 m (라이다 격자)
+  line_margin: 0.006                   # 시뮬 묶음 launch 값 (lot_par.sh)
+  tol_x: 0.005
+  scenes:                              # 이름: [뒤 칸 (찬 칸 1 / 빈 칸 0 / 줄 끝 -1), 앞 칸]  (진행 방향 기준)
+    A_front_occ: [-1, 1]
+    A_front_free: [-1, 0]
+    B_both_occ: [1, 1]
+    B_rear_occ: [1, 0]
+    C_rear_occ: [1, -1]
+learn:                                 # 학습 값 (train.py). 방법끼리 같은 환경·보상·시드·스텝
+  steps: 300000                        # 강화학습 스텝 (PPO, DQN, 모방->PPO 의 PPO 부분)
+  save_every: 50000                   # 중간 저장 간격 (스텝, 멈춘 뒤 이어 학습용. runs/learn/ckpt)
+  eval_episodes: 200                   # 조건마다 평가 회차 (evaluate.py)
+  seed_stride: 100000                  # 학습 시드마다 회차 seed 묶음 크기 (bc.py)
+  seed_eval: 1000000                   # 평가 회차 seed 시작 (학습 seed 와 안 겹침)
+  net: [64, 64]                        # 정책 망 (방법 공통)
+  ppo: {n_steps: 2048, batch_size: 256, learning_rate: 0.0003, gamma: 0.995, ent_coef: 0.01}
+  dqn: {learning_rate: 0.0005, buffer_size: 100000, learning_starts: 5000, batch_size: 256,
+        gamma: 0.995, exploration_fraction: 0.3, target_update_interval: 2000}
+  bc: {episodes: 3000, epochs: 30, batch: 512, lr: 0.001}  # 룰 판단 기록 따라 하기
