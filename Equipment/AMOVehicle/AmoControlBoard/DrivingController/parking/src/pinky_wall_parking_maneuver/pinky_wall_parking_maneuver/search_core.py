@@ -5,28 +5,29 @@
 역할: 탐색 한 번 (출발 ~ 확정 / 실패) 의 계산과 상태. 탐색 노드 (slot_search_node) 와 bag 재생 도구
       (tools/real/search_eval.py)
       가 같은 클래스를 써서 계산이 한 곳에만 있다. 자세는 모두 출발 기준 (출발 = 원점, 진행 = +x).
-방법: scan  : 스캔 점 -> LidarView (원통 = 이웃 차 중심, 모든 점 격자 = 물체가 있는 곳, 모양 무관) + 충돌 방지
+방법: scan  : 스캔 점 -> LidarView (모든 점 격자 = 물체가 있는 곳, 모양 무관) + 충돌 방지
               (search_guard)
               + 옆에 주차된 물체 비켜 가기 (lane_avoid -> LaneKeep.limit. 옆 물체로는 닿기 직전에만 멈춤)
-      image : LineMap.add (영상, 자세, 이웃 차 상자 + 라이다가 본 물체 자리 가림) -> 지도 선 -> LaneRef (차선보다
+      image : LineMap.add (영상, 자세, 라이다가 본 물체 칸과 그 뒤 가림) -> 지도 선 -> LaneRef (차선보다
               로봇 쪽 조각 = 바닥 반사 뺌, 기준 확인) -> 차선을 못 본 채 lane_lost 넘게 가면 end -> LaneKeep (선
-              기준 주행, 선 전에는 라이다 이웃 줄) -> DividerMemory (size_free) -> fuse -> check -> 줄
-              끝 (차선 기준이 정해진 뒤, row_end_frames 장 연속이면 end)
+              기준 주행) -> DividerMemory (size_free) -> fuse -> check -> 줄
+              끝 (차선 기준이 정해진 뒤, row_end_frames 장 연속이면 end. 그 장에 확정용 후보가 쌓이는 중이면
+              confirm_k 장까지 미룸 = confirm_run.Hold)
               fuse 의 나눔 선 = 카메라가 믿을 거리 안에서 본 선 (LineMap.lines(sure=True)): 먼 선만 보고는 칸을
               정하지 않고 더 다가감
       check : slot_side 쪽 후보만. 첫 후보 (pick n >= 1 이면 진행 방향 n 번째 빈 칸) 가 need 출처이고 최근
               confirm_k 개가 모두 평균에서 confirm_tol 안이면 확정 (image 가 True)
-      goal  : 확정한 confirm_k 개의 평균 칸 (중심, 방향, 길이, 폭) + 이웃 차 + 칸 둘레 물체 격자
+      goal  : 확정한 confirm_k 개의 평균 칸 (중심, 방향, 길이, 폭) + 칸 둘레 물체 격자
       log 는 그 장에서 남길 로그 문장 (노드가 출력), last 는 기록용 판단 근거 (search_record)
 실행: 라이브러리.
 """
 
-# --- 표준 라이브러리 ---------------------------------------------------------------
-import math  # 거리, 각도
-
 # --- 외부 라이브러리 ---------------------------------------------------------------
 import numpy as np  # 평균
 from pinky_wall_parking_vision.line_map import LineMap  # 칸 선 지도
+from pinky_wall_parking_vision.line_model import LineModel  # 학습 선 모델
+
+from pinky_wall_parking_maneuver.confirm_run import Hold  # 확정 중 줄 끝 미루기
 
 # --- 이 패키지 ---------------------------------------------------------------------
 from pinky_wall_parking_maneuver.divider_memory import (
@@ -37,33 +38,33 @@ from pinky_wall_parking_maneuver.lane_avoid import (
 )
 from pinky_wall_parking_maneuver.lane_keep import LaneKeep  # 선 기준 주행
 from pinky_wall_parking_maneuver.lane_ref import LaneRef  # 처음 차선 쪽 선 기준
-from pinky_wall_parking_maneuver.obstacles import body_half  # 차체 치수
-from pinky_wall_parking_maneuver.occupancy import LidarView  # 원통 + 물체 있는 곳 누적
-from pinky_wall_parking_maneuver.pose_math import relative  # 로봇 기준 자세
+from pinky_wall_parking_maneuver.occupancy import LidarView  # 물체 있는 곳 누적
 from pinky_wall_parking_maneuver.row_end import (
     Streak,  # 연속 장 수
     row_end,  # 줄 끝 판정
 )
 from pinky_wall_parking_maneuver.search_confirm import SearchConfirm
 from pinky_wall_parking_maneuver.search_guard import guard_hit  # 탐색 중 부딪힘 막기
+from pinky_wall_parking_maneuver.search_learn import SearchLearn  # 잡음·학습 판단
 from pinky_wall_parking_maneuver.slot_fusion import fuse  # 칸 융합
 
 
-class SearchCore(SearchConfirm):
+class SearchCore(SearchConfirm, SearchLearn):
     """One search run: p = parameters (DEFAULTS keys), fp = FusionParams, op =
     ObsParams.
     """
 
     def __init__(self, p, fp, op):
         self.p, self.fp, self.op = p, fp, op
-        self.track = LidarView(op)
-        self.hits = []
+        self.track = LidarView()
+        self.hits, self.skip = [], []  # 확정 후보, 건너뛸 칸 (계획 실패, slot_skip)
         self.scans = 0
         self.end = None
         self.last = {}
-        self.map = LineMap.with_camera(
-            p['camera_file'], p['confirm_tol']
-        )  # 한 줄·잰 오차 <= confirm_tol 기준
+        model = p.get('line_model')  # 비우면 룰 선 뽑기, 주면 학습 모델
+        self.map = LineMap.with_camera(  # 한 줄·잰 오차 <= confirm_tol 기준
+            p['camera_file'], p['confirm_tol'], extract=model and LineModel(model)
+        )
         self.keep = LaneKeep(
             p['cruise_v'],
             p['k_yaw'],
@@ -77,6 +78,8 @@ class SearchCore(SearchConfirm):
         )  # 본 나눔 선·폭 (새 탐색)
         self.lane = LaneRef(fp)  # 차선 기준 (새 탐색)
         self.streak = Streak(p['row_end_frames'])  # 줄 끝 연속 장 수 (새 탐색)
+        self.hold = Hold(p['confirm_k'])  # 확정 중이면 줄 끝 미룸 (새 탐색)
+        self.learn_init(p)  # 칸 후보 잡음, 학습 정책 (기본 둘 다 꺼짐)
         self.dbg_t, self.log = -1e9, []  # 진단 로그 시각, 이 장의 로그
         # 이 장의 중간 결과 (그림·기록용)
         self.raw = []
@@ -93,7 +96,7 @@ class SearchCore(SearchConfirm):
         """
         self.track.update(pts, sensor_xy)
         self.scans += 1
-        line = self.keep.line or self.keep.row  # 주행 기준 선 (없으면 피하기 없음)
+        line = self.keep.line  # 주행 기준 선 (없으면 피하기 없음)
         self.keep.limit = line and side_limit(
             self.track.occupied(),
             robot,
@@ -119,16 +122,8 @@ class SearchCore(SearchConfirm):
         the slot is confirmed.
         """
         self.log, self.robot = [], odom
-        (hl, hw, _), cars = (
-            body_half(self.op),
-            self.track.pucks(),
-        )  # 차체 반치수, 이웃 차 중심 (출발 기준)
-        boxes = [
-            (*relative(odom, (*c, 0.0))[:2], 0.0, hl, hw) for c in cars
-        ]  # 로봇 기준 상자 (방향 = 진행 방향)
-        self.boxes = boxes + self.track.occluders(
-            odom
-        )  # + 라이다가 본 물체와 그 뒤 (가림)
+        # 영상 가림 = 라이다가 본 물체 칸과 그 뒤 (모양 무관, 직각 탐색과 같음)
+        self.boxes = self.track.occluders(odom)
         self.map.add(rgb, odom, self.boxes)
         self.occ, self.raw = (
             self.track.occupied(),
@@ -151,39 +146,33 @@ class SearchCore(SearchConfirm):
                 f'lane lost: lane line not seen for {self.lane.unseen(odom):.3f} m'
             )
             return False
-        if self.keep.line is None:  # 선 전: 라이다 이웃 줄 (영상마다 갱신)
-            first = self.keep.row is None
-            if self.keep.set_row(cars) and first:
-                self.log.append(
-                    'approach: neighbor row '
-                    f'{math.degrees(self.keep.row[0]):+.1f} deg, '
-                    f'target t {self.keep.row[2] * 1000:.0f} mm'
-                )
         if self.keep.update(lines, odom):  # 처음 고른 차선 쪽 선
             self.log.append(self.keep.text(odom))
         if self.mem is not None:
             self.mem.update(lines, odom)
-        done = self.check(
-            fuse(
-                lines,
-                cars,
-                odom,
-                self.fp,
-                diag=diag,
-                occ=self.occ,
-                mem=self.mem,
-                sure=self.map.lines(sure=True),
-            ),
-            len(lines),
-            cars,
-            diag,
-            now,
+        cands = fuse(
+            lines,
+            odom,
+            self.fp,
+            diag=diag,
+            occ=self.occ,
+            mem=self.mem,
+            sure=self.map.lines(sure=True),
         )
+        if self.noise is not None:
+            cands = self.noise.apply(cands, odom)
+        done = self.check(cands, len(lines), diag, now)
         ref = (
             getattr(lines, 'lane_ref', None) is not None
         )  # 차선 기준이 정해진 뒤에만 줄 끝
-        self.end = self.streak.update(
+        end = self.streak.update(
             row_end(lines, odom, self.fp, self.map) if ref else None
         )
+        pending = (
+            not done and self.last.get('spread') is not None
+        )  # 확정용 후보 쌓는 중
+        self.end = self.hold.update(end, pending) or (
+            self.noise and self.noise.false_end(odom)
+        )
         self.row_done = self.end is not None  # 빈 칸 없이 줄 끝 (탐색 END)
-        return done
+        return self.decide(done, cands, odom)  # 학습 정책이면 그 판단

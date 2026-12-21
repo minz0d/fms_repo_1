@@ -1,0 +1,6 @@
+/.venv/
+/models/*.pt
+/models/.checkpoint.*
+/annotated.jpg
+__pycache__/
+*.py[cod]

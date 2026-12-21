@@ -1,0 +1,19 @@
+# Device-specific settings and local biometric records.
+/lab_connection.env
+/private_profiles/
+/.state/
+/calibration_pairs*/
+/calibration*.npz
+/calibration*.json
+# Runtime geometry logs and generated calibration reports.
+/results/
+/board/
+# Downloaded model assets; sources and hashes remain versioned.
+/models/*.onnx
+/models/*.task
+/models/*.obj
+/models/*.part
+# Local environments and generated checks.
+/.venv/
+/__pycache__/
+/.ruff_cache/

@@ -99,6 +99,7 @@ class MemoryOperations:
             'speedMps': _number(v.speed_mps) if sampled else None,
             'dispatchEnabled': v.dispatch_enabled,
             'needsOperator': v.awaiting_restart,
+            'stuckSince': utc(v.stuck_since),
             'lastReportAt': utc(v.last_report_at),
             'unavailableReason': (
                 policy.unavailable_reason(candidate, self._energy)
@@ -119,13 +120,77 @@ def _vehicle_no(store: Store, vehicle_id: int | None) -> str | None:
     return vehicle.vehicle_no if vehicle else None
 
 
-def _event(store: Store, e: Event, index: int) -> dict[str, Any]:
-    detail = (
-        e.details.get('message')
-        or e.details.get('cause')
+def _seconds(value: Any) -> str | None:
+    return f'{float(value):.0f}' if isinstance(value, int | float) else None
+
+
+def event_detail(store: Store, e: Event) -> str:
+    """The event's facts as `key=value` words; the screen names them in Korean.
+
+    Keys: to, lanes, eta (s), avoid, blocked, rev, zone, after (vehicle), why,
+    for (s), lane, near (vehicle), gap (m),
+    request, from, state, place, stop, command, result, refused (a report
+    that was not applied: its result code). Empty values are left out.
+    """
+    d, t = e.details, e.type
+    words: dict[str, Any] = {}
+    if t == 'ROUTE_PLANNED':
+        words = {
+            'to': d.get('target'),
+            'lanes': len(d.get('lanes') or ()),
+            'eta': _seconds(d.get('eta_s')),
+            'avoid': ','.join(d.get('closed') or ())
+            if d.get('avoids_others')
+            else None,
+        }
+    elif t == 'ROUTE_CHANGED':
+        words = {'blocked': d.get('blocked'), 'rev': d.get('revision_no')}
+    elif t == 'INTERSECTION_HOLD':
+        words = {
+            'zone': d.get('zone'),
+            'after': _vehicle_no(store, d.get('holder')),
+            'why': d.get('why'),
+        }
+    elif t == 'INTERSECTION_GRANT':
+        words = {'zone': d.get('zone')}
+    elif t == 'VEHICLE_STUCK':
+        words = {
+            'for': _seconds(d.get('stood_s')),
+            'lane': d.get('lane'),
+            'near': d.get('near'),
+            'gap': d.get('near_m'),
+        }
+    elif t == 'VEHICLE_UNSTUCK':
+        words = {'for': _seconds(d.get('stood_s'))}
+    elif t.startswith(('PASSENGER_', 'REQUEST_', 'DISPATCH_ENDED')):
+        words = {'request': e.request_id}
+    elif t in ('DISPATCH_RESERVED', 'DISPATCH_ASSIGNED'):
+        words = {'request': e.request_id, 'eta': _seconds(d.get('pickup_eta_s'))}
+    elif e.producer == 'VEHICLE':
+        command = store.commands.get(e.command_id) if e.command_id else None
+        words = {
+            'command': command.type if command else None,
+            'result': d.get('result'),
+            'from': e.state_from,
+            'state': e.state_to,
+            'place': d.get('place'),
+            'stop': d.get('stop_reason'),
+        }
+        if e.result_code and str(e.result_code) != 'APPLIED':
+            words['refused'] = e.result_code
+    text = ' '.join(f'{k}={v}' for k, v in words.items() if v not in (None, '', 0))
+    if text:
+        return text
+    return str(
+        d.get('message')
+        or d.get('cause')
         or (str(e.result_code) if e.result_code else None)
         or e.producer
     )
+
+
+def _event(store: Store, e: Event, index: int) -> dict[str, Any]:
+    detail = event_detail(store, e)
     return {
         'id': index + 1,  # Events have no id before they are stored.
         'time': utc(e.received_at),

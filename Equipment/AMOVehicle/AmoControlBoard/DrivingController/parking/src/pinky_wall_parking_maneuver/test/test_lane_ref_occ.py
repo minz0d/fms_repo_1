@@ -112,7 +112,7 @@ def test_ref_reaches_every_user_of_the_lines():
     ref = ready()
     out = ref.clean([CURB, DIVIDER], ROBOT)  # 차선 안 보임: 예전 규칙이면 연석 선
     diag = {}
-    fuse(out, [], ROBOT, FP, diag=diag)
+    fuse(out, ROBOT, FP, diag=diag)
     assert abs(diag['lane_p'][0][1] + 100) <= 1  # 칸 융합의 차선 y -100 mm
     keep = LaneKeep(0.03, 1.5, FP)
     keep.update(out, ROBOT)

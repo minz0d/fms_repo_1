@@ -30,10 +30,12 @@ def fake(side=1, k=6):
             'slot_side': side,
         },
         hits=[],
+        skip=[],
         dbg_t=-1e9,
         log=[],
         last={},
         cands=[],
+        track=SimpleNamespace(occupied=lambda: []),  # 라이다 물체 칸 (로그 글에만 씀)
     )
 
 
@@ -44,7 +46,7 @@ def slot(y, side):
 def test_wrong_side_never_confirms():
     core = fake()
     done = [
-        SearchCore.check(core, [slot(-0.081, -1)], 6, [], {'reason': 'ok'}, 0.0)
+        SearchCore.check(core, [slot(-0.081, -1)], 6, {'reason': 'ok'}, 0.0)
         for _ in range(8)
     ]
     assert core.hits == [] and not any(done) and 'wrong_side 1' in core.log[0]
@@ -54,7 +56,7 @@ def test_right_side_kept_when_both_seen():
     core = fake()
     done = [
         SearchCore.check(
-            core, [slot(-0.081, -1), slot(-0.200, 1)], 6, [], {'reason': 'ok'}, 0.0
+            core, [slot(-0.081, -1), slot(-0.200, 1)], 6, {'reason': 'ok'}, 0.0
         )
         for _ in range(6)
     ]

@@ -20,10 +20,14 @@ DEFAULTS = {
     'guard_gap': 0.03,
     'lane_lost': 0.30,
     'camera_file': '',
+    'cand_noise_seed': -1,  # >= 0 = 칸 후보 실물 잡음 (시뮬·학습 전용, cand_noise)
+    'decider': 'rule',  # rule = 확정 규칙, policy = 학습 정책 (search_learn, 비교용)
+    'policy_file': '',  # decider policy 의 정책 npz (tools/learn/export_policy.py)
+    'line_model': '',  # 선 칸 고르기 모델 onnx (비우면 룰, vision line_model)
 }  # 탐색 판단 파라미터 기본값
 
 
-def skip_text(best, n_cands, diag, n_lines, cars):
+def skip_text(best, n_cands, diag, n_lines, n_occ):
     """Return the search log text when no candidate can be used for confirmation
     (slot_search_node).
     """
@@ -32,5 +36,4 @@ def skip_text(best, n_cands, diag, n_lines, cars):
         if best
         else 'no candidate (' + ' '.join(f'{k} {v}' for k, v in diag.items()) + ')'
     )
-    pucks = ', '.join(f'({c[0]:.3f}, {c[1]:.3f})' for c in cars)
-    return f'skip: {what} | lines {n_lines} | cars [{pucks}]'
+    return f'skip: {what} | lines {n_lines} | object cells {n_occ}'

@@ -31,6 +31,7 @@ class ParallelSteps:
     """
 
     def plan(self, occ):
+        job = self.t0  # 이 계획이 속한 주차 (시작 시각)
         nbs, notes = neighbor_boxes(
             occ, self.slot, self.sp
         )  # 찬 칸 사각형 + 그 밖의 잰 격자
@@ -55,6 +56,7 @@ class ParallelSteps:
                 unseen_ends=(),
             )
             self.gears = self.plan_from(start, nbs, inside, why)
+        self.gears = self.test_drop(self.gears, why)  # 시험용 스위치 (parallel_state)
         ok = 'ok' if self.gears else f'failed ({why["reason"]})'
         n = len(self.gears or [])
         self.get_logger().info(
@@ -63,7 +65,7 @@ class ParallelSteps:
             f'slot {self.sp.length:.3f} x {self.sp.width:.3f} m, '
             f'open ends {list(self.sp.open_ends)} | ' + '; '.join(notes)
         )
-        self.set_phase('READY' if self.gears else 'FAIL')
+        self.plan_done(job, why.get('reason'))  # 그 사이 멈췄으면 버림
 
     def plan_from(self, start, nbs, inside, why):
         """Return the gears from start into the slot with self.sp, or None."""

@@ -202,7 +202,7 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 
 ### 신호등·속도 표지를 AI Interface PC에서 받기
 
-실제 보드의 신호등(ESP32)은 혼자 돌아 네트워크로 상태를 알려 주지 않습니다. 그래서 비전 팀의 AI Interface PC(`experiments/ai_interface/udp`)가 카메라 영상에서 신호등 색과 속도 표지를 찾고, 결과를 주행 노트북에 HTTP로 보냅니다.
+실제 보드의 신호등(ESP32)은 혼자 돌아 네트워크로 상태를 알려 주지 않습니다. 그래서 비전 팀의 AI Interface PC(`Server/AMOAIServer/udp`)가 카메라 영상에서 신호등 색과 속도 표지를 찾고, 결과를 주행 노트북에 HTTP로 보냅니다.
 
 - 카메라는 한 프로그램만 열 수 있으므로 Pinky의 `camera_sender`가 같은 프레임을 노트북(UDP 47000, 자체 형식)과 AI PC(UDP 5002, AMO2 형식, 초당 10장까지)에 함께 보냅니다. AI PC의 `run.sh --sender-only`는 쓰지 않습니다.
 - 로봇 이름은 `pinky_<차량 번호>`(예: `pinky_1`)로 AI PC에 갑니다.
@@ -217,6 +217,39 @@ ros2 topic pub --once /amode/mission std_msgs/msg/String '{data: "{\"cmd\": \"ch
 신호를 꼭 지켜야 하는 시험은 `signals:=signal`로 실행합니다. 그러면 신호등이 안 보일 때 정지선에서 계속 기다립니다. 기본값 `auto`는 신호가 3 s 넘게 없으면 멈췄다 1.5 s 뒤 출발합니다.
 
 상태 확인: `curl http://<노트북>:8080/health` 또는 `ros2 topic echo /amode/vision_status`(받은 결과 수, 마지막 신호등·표지, 결과 나이). 끄려면 `ai_results:=false`.
+
+## 관제 연결: 차량 에이전트 (KC-152)
+
+`amode_drive/ros/vehicle_agent.py`는 관제(Main Control)의 명령을 주행 브레인 미션으로 바꾸고, 브레인이 한 일을 관제에 보고한다.
+메시지는 [interfaces/amo_msgs](../../../../../interfaces/amo_msgs/README.md)를 따른다. 동작 규칙은 `amode_drive/vehicle_agent.py`(ROS 없음)에 있고 단위 테스트가 있다.
+
+| 관제 명령 | 브레인에 보내는 것 | 관제에 보고하는 것 |
+| --- | --- | --- |
+| `MOVE_TO` 장소 | `{"cmd": "start", "name": "cmd-<id>", "stops": [[출발 차로, s], …관제 경로의 점들…, [도착 차로, s]]}` | 접수, 상태 변경, 출발. 브레인이 이 미션에서 `arrived`를 내면 도착, 완료 (대기소면 `CHARGING`) |
+| `APPLY_ROUTE` (관제가 다른 차량을 피해 다시 계획) | 같은 이름의 미션을 새 경로의 점들로 다시 `start` (지금 위치부터) | 접수, `ROUTE_APPLIED`, 완료(`applied_revision_no`). 수행 중인 `MOVE_TO`가 아니면 `REJECTED NO_DRIVE` |
+| `STOP` / `RESUME` | `{"cmd": "stop"}` / `{"cmd": "resume"}` | 정지 / 재개 |
+| `ENTER_WAIT` | 없음 | 상태 변경 (탑승 대기 등) |
+
+- 출발 위치: 브레인이 지도 위치를 잡은 뒤에는 drive status의 `map_pose`, 그 전에는 시작 장소(`at_place`)나 마지막 도착 장소. 대기칸 D1–D4는 대기소 통로(`DEPOT`)로 본다.
+- 배터리: `battery_topic`(Pinky bringup의 `/battery/voltage`는 std_msgs/Float32 전압, 그 밖은 sensor_msgs/BatteryState; 6.8 V = 0 %, 7.6 V = 100 %) 또는 시험용 `battery_fixed_pct`. 둘 다 없으면 NaN을 보내고, 관제는 배터리를 모르는 차량에 배차하지 않는다.
+- 관제가 보낸 명령은 이전 연결 세대, 이미 처리한 번호, 유효 시각이 지난 것이면 실행하지 않는다.
+- 관제 경로(`route_lanes`/`route_s`)는 갈림길·차선 변경·목적지 같은 선택 지점만 담는다. 에이전트는 지금 있는 차로 뒤의 점은 버리고 앞의 점만 브레인에 넘기므로,
+  브레인이 미션을 잃어 다시 시작할 때도 지난 점으로 돌아가지 않는다. 지도에 없는 차로가 섞인 경로는 무시하고 목적지만 보낸다.
+  브레인의 자체 `close`(차로 폐쇄 회피)는 관제가 찍은 점을 건너뛸 수 없다 — 관제가 `APPLY_ROUTE`로 풀어 주어야 한다(2026-12-15 기준 알려진 제약).
+
+실행 (Pinky의 도메인, `amo_msgs`를 빌드해 `source`한 터미널, 브레인과 같은 PC):
+
+```bash
+source /opt/ros/jazzy/setup.bash && source ~/amo_ws/install/setup.bash
+export ROS_DOMAIN_ID=30
+export PYTHONPATH=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive:~/fms_repo_1/maps:$PYTHONPATH
+python3 -m amode_drive.ros.vehicle_agent --ros-args -p vehicle_no:=PINKY-01 -p at_place:=D1 -p battery_topic:=/battery/voltage
+```
+
+확인 결과 (2026-12-15, 시뮬레이션만): 에이전트 단위 테스트 16개 통과(관제 경로 4개 포함). 관제 경로의 점들로 만든 미션은 지도 모드 브레인에서 관제가 계획한 길이와 같은 경로가 된다(S9→S2, 우회 포함).
+확인 결과 (2026-12-14, 시뮬레이션만): 관제의 ROS 링크와 이 에이전트를 메모리 버스로 이어 택시 운행 한 번(대기소 → S8 픽업 → S2 → 대기소)이 모든 보고 `APPLIED`로 끝났다(브레인 도착은 손으로 넣음).
+같은 세 미션을 지도 모드 시뮬레이터로 돌리면 셋 다 도착하지만, **대기소 통로 끝에서 출발할 때 최대 228 mm 벗어난다.** 통로 끝에서 제자리로 돌아서는 동작이 브레인에 없어서다. 실차에서는 대기소에서 출발하기 전에 로봇을 출구 방향으로 돌려 두어야 한다.
+실제 ROS 위 실행과 실차 주행은 아직 하지 않았다.
 
 ## 노트북 세 대 기본 확인 (Pinky 1대)
 
@@ -287,6 +320,35 @@ scripts/laptop.sh 30 ~/calib/pinky_1.yaml T2R signals:=sim
 | T3 | 4/4 | 30 구간 최고 0.060 m/s, 적색 정지 48~49 mm |
 | T4R, T4L | 4/4 | 차선 변경 1회, 횡오차 22 mm 이하 |
 | T5 | 4/4 | 옆 차로 차량 통과까지 대기 후 변경, 다른 차량과 중심 거리 0.188 m 이상 |
+
+## 전 구간 시뮬레이션 (simulated, 2026-12-15, G-3 amode-g3 1.0.0)
+
+관제가 보내는 경로 점(`amode_map.route.waypoints`)으로 만든 미션을 지도 모드 시뮬레이터(`amode_drive.sim.run`, 신호 `sim`)로 돌렸다. 정류장 12곳 + 대기소의 모든 순서쌍 156개 × 신호 위상 2개 = 312회, 그리고 각 쌍의 최단 경로에서 차로 하나를 닫은 우회 경로 134회(우회로가 없는 22쌍 제외).
+
+| | 운행 | 도착 | 신호 위반 | 정지선 정지 위치 | 차선 변경 | 차로 커버 |
+|---|---|---|---|---|---|---|
+| 최단 경로 | 312 | 312 | 0 | 332회, −1 ~ +49 mm (허용 −5 ~ +60) | 0 | 43/60 (바깥 차로는 최단 경로에 안 나옴) |
+| 우회 경로 | 134 | 134 | 0 | 허용 안 | 87 | 59/60 |
+
+발견해서 고친 것: `bottom_e`가 막히면 플래너가 **대기소 마당(`depot_in → aisle → exit → out`)을 지름길로** 잡았고, 통로 끝 제자리 회전이 없어 38회 모두 도착 못 함. `amode_map.route.plan`이 대기소 차로를 cargo 전용 차로처럼 출발지·목적지가 대기소일 때만 쓰도록 바꿨다(그 경우 우회로 없음 → 관제는 원래 경로 유지).
+
+남은 것(주행팀): ① 대기소 출발 시 통로에서 220 mm 벗어남(KC-154, 기존). ② 정류장 S2 · S11 · S12 앞 마지막 lanelet(`left_in_d`, `top_in_c`, `right_in_d`)에서 횡오차 41 ~ 60 mm가 전체 446회 중 20회 — 허용 40 mm를 조금 넘고 차체 가장자리는 아직 차선 안. 실차 전에 원인(정차 접근 감속 중 조향?)을 봐야 한다.
+스크립트: `/tmp`가 아닌 저장소에 넣지 않았다(결과만 기록). 실차 확인은 아직이다.
+
+## 관제 4대 통합 시뮬레이션에서 고친 브레인 동작 (2026-12-15, 주행팀 검토 요청)
+
+`tests/integration/fleet_sim.py`(저장소 루트)로 관제 + 에이전트 4개 + 브레인 4개를 `World`에서 1시간 돌리다 찾은 것이다. 단일 시나리오(F1~F5, T, V)에서는 안 나오고, 관제가 주행 중 경로를 바꾸거나 차량이 서로 기다릴 때 나온다. 모두 `amode_drive/brain.py` · `localize.py` · `ros/brain_node.py`의 작은 변경이고 기존 테스트 80개는 그대로 통과한다.
+
+| 변경 | 왜 |
+|---|---|
+| `Brain.retarget(stops, odom, name)` 추가, `brain_node`는 **주행 중**(`last.v > 0.005`) 들어온 `start`를 retarget으로 처리 | `start`는 새 Brain을 만들고 첫 정류장 차로 중심에 지도를 다시 고정한다. 커브에서 하면 방향이 5° 틀어지고 횡오차가 2 m까지 커졌다. retarget은 위치 추정을 유지하고 미션만 바꾼다. 서 있을 때의 `start`는 그대로(방향 오차 리셋 효과가 필요) |
+| retarget 경로는 로봇 **0.3 m 뒤**에서 시작 | 로봇에서 시작하는 경로는 뒤쪽이 없어 커브에서 `Localizer._along`이 매 프레임 추정을 뒤로 끌어 멈추게 했다 |
+| `_hold_heading`(ZUPT)를 미션 종료 후에도 수행 | 호출 사이 정차 중 자이로 드리프트가 보정되지 않아 다음 출발이 10° 틀어진 채 시작했다 |
+| ZUPT 정지 판정을 명령 속도가 아니라 **오도메트리 이동량**으로 | 제동 중 회전을 드리프트로 지워 정지할 때마다 방향 오차가 쌓였다 |
+| `Localizer`: along 보정량 ≤ 주행 거리 × `along_share`(0.15) | 방향 오차가 있는 커브에서 along 맞춤이 주행 속도만큼 뒤로 끌었다. 오도메트리 스케일 오차(3 %)에는 충분한 한도 |
+| 에이전트 `STOP`의 정지 사유를 명령의 `reason_code`로 보고 | 관제의 교차로·합류 대기(`INTERSECTION_WAIT`)를 운영자 정지와 구분 |
+
+알려진 한계(그대로): 방향 보정은 보이는 차선 구간 전체가 직선일 때만 한다(`yaw_accept`/`straight`). 짧은 차로가 이어지는 G-3 윗변에서는 커브가 시야에 들어 방향 오차가 시뮬레이션 자이로 바이어스(0.11°/s)만큼 천천히 쌓인다. 정차할 때마다 리셋되어 운행에는 지장이 없었지만, 실차 EKF의 yaw 드리프트가 더 크면 다시 봐야 한다.
 
 ## 시뮬레이션 결과 (simulated, 2026-12-10, 지도 0.3.0)
 

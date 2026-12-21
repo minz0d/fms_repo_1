@@ -54,8 +54,8 @@ window() {                                               # MuJoCo 창 -> "X Y W 
                             /Width:/ {w=$2} /Height:/ {h=$2} END {print x, y, int(w / 2) * 2, int(h / 2) * 2}'
 }
 
-pkill -f "static_transform_publisher.*parked_" 2> /dev/null
-n=$(pgrep -fc 'ros2 launch|pinky_mujoco|slot_parallel|slot_search|static_transform_publisher')
+pkill -f "parked_tf_node" 2> /dev/null
+n=$(pgrep -fc 'ros2 launch|pinky_mujoco|slot_parallel|slot_search|static_transform_publisher|parked_tf_node')
 if [ "$n" != 0 ]; then echo "남은 시뮬 프로세스 $n 개, 중단"; exit 1; fi
 mkdir -p "$OUT"
 for c in "${CASES[@]}"; do
@@ -97,7 +97,7 @@ for c in "${CASES[@]}"; do
   sleep 3                                                # 끝 자세를 조금 더 남김
   [ -n "$rec" ] && stop_group "$rec"
   stop_group "$pid"
-  pkill -f "static_transform_publisher.*parked_" 2> /dev/null
+  pkill -f "parked_tf_node" 2> /dev/null
   echo "    $(grep -o -E "EVAL (DONE|STOP|FAIL)[^|]*|slot search (FAIL|END)" "$log" | head -1)"
   echo "    $(ls -la "$OUT/$tag.mkv" 2> /dev/null | awk '{print $5, $9}')"
 done

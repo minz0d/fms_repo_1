@@ -121,6 +121,13 @@ PLACES = (
     ('D2', 'depot_bay', (977.5, 1652.5), None),
     ('D3', 'depot_bay', (582.5, 1842.5), None),
     ('D4', 'depot_bay', (977.5, 1842.5), None),
+    # Waiting stands: where an idle vehicle parks instead of the depot. Each is
+    # on the outer lane of a two-lane side, away from kerb stops and merges, so
+    # traffic passes on the inner lane. Not marked on the board, not a ride stop.
+    ('W1', 'stand', (137.5, 1480.0), 'left_out_b'),
+    ('W2', 'stand', (137.5, 1135.0), 'left_out_c'),
+    ('W3', 'stand', (1082.0, 137.5), 'top_out_b'),
+    ('W4', 'stand', (2302.5, 1135.0), 'right_out_b'),
 )
 
 NAMES = {
@@ -138,6 +145,11 @@ NAMES = {
     'S11': '우체국',
     'S12': '소방서',
     'DEPOT': '차량 대기소',
+    # Waiting stands (not on the board).
+    'W1': '대기 자리 1',
+    'W2': '대기 자리 2',
+    'W3': '대기 자리 3',
+    'W4': '대기 자리 4',
 }
 
 AREAS = {

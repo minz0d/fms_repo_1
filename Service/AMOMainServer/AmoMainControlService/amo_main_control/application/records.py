@@ -52,6 +52,8 @@ class Vehicle:
     state_mismatch_since: datetime | None = None
     # The vehicle's own state in its latest status sample (never the FMS state).
     reported_state: VehicleState | None = None
+    # On a drive but standing in one place since then (stuck_watch); not stored.
+    stuck_since: datetime | None = None
 
 
 @dataclass(slots=True)

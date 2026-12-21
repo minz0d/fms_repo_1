@@ -1,0 +1,33 @@
+{
+  "models": [
+    {
+      "file": "face_landmarker.task",
+      "version": "MediaPipe Face Landmarker float16/1",
+      "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+      "bytes": 3758596
+    },
+    {
+      "file": "face_detection_yunet_2023mar.onnx",
+      "version": "OpenCV Zoo YuNet 2023mar",
+      "url": "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "bytes": 232589
+    },
+    {
+      "file": "face_recognition_sface_2021dec.onnx",
+      "version": "OpenCV Zoo SFace 2021dec",
+      "url": "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+      "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+      "bytes": 38696353
+    },
+    {
+      "file": "canonical_face_model.obj",
+      "version": "MediaPipe canonical mesh; tests/topology only; no learned z used for depth",
+      "url": "https://raw.githubusercontent.com/google-ai-edge/mediapipe/master/mediapipe/modules/face_geometry/data/canonical_face_model.obj",
+      "sha256": "8bac80443397e113f41a8b565ea72c59390bc031d9defab289dba7bc0c54e618",
+      "bytes": 45999
+    }
+  ],
+  "note": "SHA-256 is authoritative; mutable upstream URLs must still match this snapshot."
+}

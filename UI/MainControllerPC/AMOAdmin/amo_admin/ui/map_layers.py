@@ -28,6 +28,7 @@ MANEUVER = {'left': '#8250df', 'right': '#bf8700', 'straight': '#1a7f37'}
 PLACE_KIND = {
     'stop': '정류장',
     'depot': '대기소',
+    'stand': '대기 자리',
 }
 
 
@@ -161,8 +162,8 @@ def _places(scene, road: RoadMap, group) -> None:
                                       _pen('#0969da', 1.5), QBrush(QColor('#ddf4ff'))))  # fmt: skip
         name = place.name or PLACE_KIND.get(place.kind, '')
         label = f'{place.id} {name}'.strip() if place.kind == 'stop' else name
-        if place.kind == 'depot_bay':
-            label = place.id  # D1-D4, one car each.
+        if place.kind in ('depot_bay', 'stand'):
+            label = place.id  # D1-D4, W1-W4: one car each.
         _text(
             scene, group, label, at + QPointF(0, 0 if place.shape else 16), 8, '#0969da'
         )

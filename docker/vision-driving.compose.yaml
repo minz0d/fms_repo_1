@@ -1,0 +1,47 @@
+name: amode-vision-final
+x-health: &health
+  test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+  interval: 3s
+  timeout: 5s
+  start_period: 30s
+  retries: 10
+services:
+  ai-interface:
+    build: {context: ../Server/AMOAIServer, dockerfile: ../../docker/vision-driving/interface.Dockerfile}
+    network_mode: host
+    command: [python3, -m, server.traffic_interface]
+    environment:
+      AMO_INTERFACE_UDP_HOST: ${AMO_UDP_BIND:-127.0.0.1}
+      AMO_INTERFACE_UDP_PORT: ${AMO_UDP_PORT:-5002}
+      AMO_INTERFACE_PREVIEW_PORT: ${AMO_PREVIEW_PORT:-18082}
+      AMO_PINKY_LANE_RESULTS: ${AMO_PINKY_LANE_RESULTS:-0}
+      AMO_DRIVING_HTTP_URL: ${AMO_DRIVING_HTTP_URL:?Set the driving notebook HTTP URL}
+      AMO_VISION_ENDPOINTS: '{"driving-perception":"http://127.0.0.1:${AMO_VISION_PORT_1:-18121}/infer","traffic-rules":"http://127.0.0.1:${AMO_VISION_PORT_2:-18122}/infer","vehicle-perception":"http://127.0.0.1:${AMO_VISION_PORT_3:-18123}/infer"}'
+    depends_on:
+      driving-perception: {condition: service_healthy}
+      traffic-rules: {condition: service_healthy}
+      vehicle-perception: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python3, -c, "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['AMO_INTERFACE_PREVIEW_PORT']+'/health',timeout=2).close()"]
+      interval: 3s
+      timeout: 4s
+      retries: 8
+  driving-perception:
+    build: {context: ../Server/AMOAIServer, dockerfile: ../../docker/vision-driving/driving_perception.Dockerfile}
+    ports: ["127.0.0.1:${AMO_VISION_PORT_1:-18121}:8000"]
+    volumes:
+      - "${AMO_LANE_CALIBRATION_DIR:-../Server/AMOAIServer/Vision/driving_perception/calibration}:/calibration:ro"
+    healthcheck: *health
+  traffic-rules:
+    build: {context: ../Server/AMOAIServer, dockerfile: ../../docker/vision-driving/traffic.Dockerfile}
+    ports: ["127.0.0.1:${AMO_VISION_PORT_2:-18122}:8000"]
+    volumes:
+      - "${AMO_TRAFFIC_MODELS_DIR:-../Server/AMOAIServer/Vision/traffic/models}:/models:ro"
+    environment:
+      AMO_FLOOR_ENTRY_ROW: ${AMO_FLOOR_ENTRY_ROW:-0.65}
+      AMO_FLOOR_EXIT_ROW: ${AMO_FLOOR_EXIT_ROW:-0.90}
+    healthcheck: *health
+  vehicle-perception:
+    build: {context: ../Server/AMOAIServer, dockerfile: ../../docker/vision-driving/vehicle.Dockerfile}
+    ports: ["127.0.0.1:${AMO_VISION_PORT_3:-18123}:8000"]
+    healthcheck: *health

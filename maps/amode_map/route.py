@@ -2,7 +2,8 @@
 
 A route follows lanelets and their successors; on a two-lane side it may change
 to the neighbouring lane once per lanelet, over CHANGE_M. Closed lanelets are
-never used, and cargo-only lanelets only when the start or goal is on one.
+never used; cargo-only lanelets and the depot yard only when the start or goal
+is on one (the yard needs a turn on the spot at its end, so it is no detour).
 Distances are metres along the route.
 """
 
@@ -62,12 +63,16 @@ def plan(
 
     With change_at_start False the route keeps its lane at the start point, so a
     vehicle that cannot change lane yet is routed to a later change or around.
+
+    Costs are kept to the micrometre, so routes of equal length are told apart
+    by search order and not by float noise: planning again through a route's
+    waypoints then gives the same lanes (the lane change is the earliest one).
     """
     if start[0] in closed or goal[0] in closed:
         raise NoRoute('start or goal lane is closed')
-    cargo = graph.cargo_lanes
-    if start[0] not in cargo and goal[0] not in cargo:
-        closed = closed | cargo  # Cargo-only lanes are no shortcut.
+    for yard in (graph.cargo_lanes, graph.depot_lanes):
+        if start[0] not in yard and goal[0] not in yard:
+            closed = closed | yard  # No shortcut through a yard.
     seq = 0
     todo: list = [(0.0, seq, start[0], start[1], 'follow', [])]
     best: dict[tuple[str, float, bool], float] = {}
@@ -84,7 +89,7 @@ def plan(
         for nxt in lane.successors:
             if nxt not in closed:
                 seq += 1
-                step = cost + lane.length - s
+                step = round(cost + lane.length - s, 6)
                 heapq.heappush(todo, (step, seq, nxt, 0.0, 'follow', here))
         if via != 'follow' or (not change_at_start and not legs):
             continue  # One lane change per lanelet; none at a held start.
@@ -95,7 +100,7 @@ def plan(
             if land > graph.lanes[other].length:
                 continue
             seq += 1
-            step = cost + CHANGE_M + CHANGE_PENALTY_M
+            step = round(cost + CHANGE_M + CHANGE_PENALTY_M, 6)
             leg = Leg(lane_id, s, s, via)
             heapq.heappush(todo, (step, seq, other, land, side, [*legs, leg]))
     raise NoRoute(f'no route from {start[0]} to {goal[0]}')
@@ -108,6 +113,31 @@ def plan_via(
 ) -> Route:
     """Shortest route through each (lane id, distance) in order."""
     return join(graph, [plan(graph, a, b, closed) for a, b in pairwise(stops)])
+
+
+WAYPOINT_IN_M = 0.05  # A waypoint sits this far into its lane, so it is passed soon.
+
+
+def waypoints(graph: RoadGraph, route: Route) -> list[tuple[str, float]]:
+    """The (lane id, distance) stops that pin a route down, ending at its goal.
+
+    One stop for each lane the route enters by choice: after a lane with several
+    successors, or by a lane change. Lanes with one way on need none, so a
+    vehicle that re-plans from where it is (Mission.reroute) keeps these choices
+    without being sent back to a stop it has already passed.
+    """
+    stops: list[tuple[str, float]] = []
+    for before, leg in pairwise(route.legs):
+        chosen = leg.via != 'follow' or len(graph.lanes[before.lane].successors) > 1
+        if chosen:
+            lane = graph.lanes[leg.lane]
+            s = min(leg.start + WAYPOINT_IN_M, lane.length, leg.end)
+            stops.append((leg.lane, round(s, 3)))
+    last = route.legs[-1]
+    goal = (last.lane, round(last.end, 3))
+    if stops and stops[-1][0] == goal[0] and stops[-1][1] >= goal[1]:
+        stops.pop()
+    return [*stops, goal]
 
 
 def join(graph: RoadGraph, routes: list[Route]) -> Route:

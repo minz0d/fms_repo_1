@@ -45,8 +45,12 @@ from search_trace import trace_text  # noqa: E402  장마다 한 줄
 PERIOD, MIN_SCANS, MAX_DIST = 0.2, 3, 1.0  # 노드 기본값 (max_dist 는 실물 launch)
 
 
-def run(ev, tfs, cam, free, laser_yaw, over=None, trace=False, snap=None):
-    """Return a result dict of one search over the bag (see the module docstring)."""
+def run(ev, tfs, cam, free, laser_yaw, over=None, trace=False, snap=None, **kw):
+    """Return a result dict of one search over the bag (see the module docstring);
+    kw: each(core, rgb, odom) = called after every processed image, p = search
+    parameters to change (DEFAULTS keys, e.g. line_model).
+    """
+    each = kw.get('each')
     od = np.array(ev['odom'])
     od[:, 3] = np.unwrap(od[:, 3])
     cruise = next(t for t, s in ev['search'] if s == 'CRUISE')
@@ -60,13 +64,14 @@ def run(ev, tfs, cam, free, laser_yaw, over=None, trace=False, snap=None):
 
     start, op = pose(cruise), ObsParams()
     fp = FusionParams(size_free=free, **(over or {}))  # 칸 규격 (--fp 로 바꾼 값)
-    core = SearchCore({**DEFAULTS, 'camera_file': cam}, fp, op)  # 노드와 같은 계산
+    p = {**DEFAULTS, 'camera_file': cam, **kw.get('p', {})}
+    core = SearchCore(p, fp, op)  # 노드와 같은 계산
     mounts, img_t, snap_t = {}, -1e9, -1e9
     events = sorted(
         [(t, 0, s) for t, s in ev['scan']] + [(t, 1, d) for t, d in ev['img']],
         key=lambda q: q[:2],
     )
-    out = {'result': 'NONE', 'orig_stop_s': round(stop - cruise, 1)}
+    out = {'result': 'NONE', 'orig_stop_s': round(stop - cruise, 1), 'start': start}
     for t, kind, data in events:
         if t < cruise:
             continue
@@ -79,16 +84,10 @@ def run(ev, tfs, cam, free, laser_yaw, over=None, trace=False, snap=None):
                 mounts[fr] = (m[0], m[1], m[2] + math.radians(laser_yaw))
             robot = relative(start, pose(st))
             sensor = compose(robot, mounts[fr])
-            msg = SimpleNamespace(
-                ranges=r,
-                angle_min=a0,
-                angle_increment=da,
-                range_min=rmin,
-                range_max=rmax,
-            )
-            pts = scan_points(
-                msg, sensor, REAL_NEAR
-            )  # 노드 near_correction (실물 launch)
+            msg = SimpleNamespace(ranges=r, angle_min=a0, angle_increment=da)
+            msg.range_min, msg.range_max = rmin, rmax
+            # 노드 near_correction (실물 launch)
+            pts = scan_points(msg, sensor, REAL_NEAR)
             hit = core.scan(pts, robot, sensor[:2])  # 노드라면 hit 에서 정지 + FAIL
             gap = clearance(pts, robot, op, 1)  # 앞 / 칸 쪽 옆 가장 가까운 점
             if gap * 1000 < out.get('min_gap_mm', math.inf):
@@ -104,15 +103,17 @@ def run(ev, tfs, cam, free, laser_yaw, over=None, trace=False, snap=None):
         if bgr is None:
             continue
         odom = relative(start, pose(st))
-        done = core.image(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), odom, t)
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        done = core.image(rgb, odom, t)
+        if each:
+            each(core, rgb, odom)
         if core.lane.note:
             out['lane_note'] = (
                 out.get('lane_note', '') + f' | {t - cruise:.1f} s {core.lane.note}'
             ).strip(' |')
         here = {**out, 't_s': round(t - cruise, 1), 'robot_x_mm': round(odom[0] * 1000)}
-        if core.end and core.end.startswith(
-            'lane lost'
-        ):  # 차선을 못 본 채 lane_lost 넘게 감
+        # 차선을 못 본 채 lane_lost 넘게 감
+        if core.end and core.end.startswith('lane lost'):
             return {**here, 'result': 'FAIL', 'src': 'lane lost'}
         cands, hits = core.cands, core.hits
         if snap and (cands or t - snap_t >= 1.0):  # 그림: 후보가 있는 장 + 1 s 마다
@@ -161,7 +162,6 @@ def main():
     cam = a.camera or os.path.join(
         repo, 'src/pinky_wall_parking_vision/config/camera_pinky1.yaml'
     )
-    keys = KEYS
     rows = []
     for b in a.bags:
         b = os.path.expanduser(b).rstrip('/')
@@ -183,14 +183,14 @@ def main():
             }
             rows.append(r)
             print(
-                '[eval]   ' + ' '.join(f'{k} {r[k]}' for k in keys[1:] if k in r),
+                '[eval]   ' + ' '.join(f'{k} {r[k]}' for k in KEYS[1:] if k in r),
                 flush=True,
             )
     out = os.path.join(
         os.path.dirname(os.path.expanduser(a.bags[0]).rstrip('/')),
         time.strftime('search_eval_%Y%m%d_%H%M.csv'),
     )
-    save_csv(out, keys, rows)
+    save_csv(out, KEYS, rows)
     print(f'[eval] 저장: {out}')
 
 

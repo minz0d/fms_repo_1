@@ -57,6 +57,11 @@ NODE_ARGS = [
     ('park_node', 'slot_parallel'),  # slot_parallel / perp_park (직각, 3 단계)
     ('slot_kind', 'parallel'),  # 평가기 칸 종류 (parallel / perp)
     ('max_align', ''),  # 정렬 횟수 한도 (비우면 노드 기본)
+    ('cand_noise_seed', '-1'),  # >= 0 = 칸 후보 실물 잡음 (cand_noise, 학습 비교용)
+    ('decider', 'rule'),  # 탐색 확정 판단: rule / policy (학습 정책, search_learn)
+    ('policy_file', ''),  # decider policy 의 정책 npz
+    ('line_model', ''),  # 선 칸 고르기 모델 onnx (비우면 룰, vision line_model)
+    ('approach_deg', ''),  # 탐색: 선 전 칸 쪽 기울기 (비우면 노드 기본, lot = 0)
 ]  # 노드 / 장면 인자
 
 

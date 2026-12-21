@@ -40,6 +40,10 @@ SIM_PLACES = place_points(GRAPH)
 HEADS = {k: (v['green_phase'], v['yellow_phase']) for k, v in GRAPH.signals.items()}
 STOP_GAP_M = 0.03  # A car waiting at a red light stops this far before the line.
 YELLOW_GO_M = 0.05  # Closer than this to the line on yellow: keep going.
+FOLLOW_GAP_M = 0.20  # Centre to centre: a car stops this far behind another.
+FOLLOW_LOOK_M = 0.50  # How far ahead along its route a car looks for others.
+ON_PATH_M = 0.07  # Another car this close to the route is in the way.
+FOLLOW_GIVE_UP_S = 15.0  # Blocked longer than this: ignore the car ahead once.
 STOPS = tuple(
     sorted((k for k in SIM_PLACES if k.startswith('S')), key=lambda k: int(k[1:]))
 )
@@ -74,7 +78,12 @@ class Simulator:
         self._next_ride = self.settings.ride_every_s
         self._clock = 0.0
         self._since: dict[int, tuple[S, float]] = {}  # Car id -> (state, since).
-        self._trips: dict[int, tuple[object, Trip]] = {}  # Car id -> (command, trip).
+        self._blocked: dict[
+            int, float
+        ] = {}  # Car id -> seconds stopped behind another.
+        self._dt = 1.0
+        # Car id -> ((command, route), trip): planned again when either changes.
+        self._trips: dict[int, tuple[tuple[object, object], Trip]] = {}
         self._bays: dict[int, str] = {}  # Car id -> its depot bay.
         self.signals = MockSignalController(HEADS)
 
@@ -88,6 +97,7 @@ class Simulator:
 
     def step(self, dt: float) -> None:
         self._clock += dt
+        self._dt = dt
         self.signals.step(dt, self.fms.ctx.now())
         self.link.pump()
         for car in list(self.link.cars.values()):
@@ -116,7 +126,7 @@ class Simulator:
         lane = where(trip)[3]
         limit = GRAPH.speed_limit(lane) if lane else None
         travel = min(self.settings.speed_mps, limit or math.inf) * dt
-        travel = min(travel, self._signal_room(trip))
+        travel = min(travel, self._signal_room(trip), self._car_room(car, trip))
         car.battery_v = max(_EMPTY_V, car.battery_v - self.settings.drain_v_per_s * dt)
         trip.travelled = min(trip.length, trip.travelled + travel)
         car.x_m, car.y_m, yaw, _ = where(trip)
@@ -126,26 +136,63 @@ class Simulator:
             return
         del self._trips[car.vehicle_id]
         home = car.drive.target_kind == TargetKind.DEPOT
+        at_depot = car.drive.target_place_key == self.fms.ctx.settings.depot_place_key
         self.link.arrive(car.vehicle_id)
         if home:
             self.link.dock(car.vehicle_id)
             bay = self._bays.get(car.vehicle_id)
-            if bay:  # From the aisle end into its bay (a turn on the spot).
+            if bay and at_depot:  # From the aisle end into its bay (turn on the spot).
                 car.x_m, car.y_m = SIM_PLACES[bay]
+            # At a waiting stand the car stays where it stopped, on the lane.
 
     def _trip(self, car: MockCar) -> Trip | None:
         """The trip for the car's current drive command, planned when it changes."""
-        command, trip = self._trips.get(car.vehicle_id, (None, None))
-        if command is car.drive and trip is not None:
+        key = (car.drive, car.route)
+        planned, trip = self._trips.get(car.vehicle_id, (None, None))
+        if planned == key and trip is not None:
             return trip
         pose = (car.x_m, car.y_m, car.yaw_rad)
         try:
-            trip = plan_trip(GRAPH, pose, car.drive.target_place_key)
+            trip = plan_trip(
+                GRAPH, pose, car.drive.target_place_key, via=list(car.route)
+            )
         except (LookupError, ValueError) as error:
             _log.warning('No simulated route for %s: %s', car.vehicle_no, error)
             return None
-        self._trips[car.vehicle_id] = (car.drive, trip)
+        self._trips[car.vehicle_id] = (key, trip)
         return trip
+
+    def _car_room(self, car: MockCar, trip: Trip) -> float:
+        """How far the car may go before it is FOLLOW_GAP_M behind another car.
+
+        What the real Pinky's LiDAR guard and following distance do; without it
+        mock cars drove through each other. Looks along the car's own route, so
+        a car on the opposite lane or around a corner is not in the way.
+        """
+        others = [
+            (o.x_m, o.y_m)
+            for o in self.link.cars.values()
+            if o is not car and math.isfinite(o.x_m)
+        ]
+        waited = self._blocked.get(car.vehicle_id, 0.0)
+        if not others or waited > FOLLOW_GIVE_UP_S:
+            self._blocked[car.vehicle_id] = 0.0
+            return math.inf  # Two cars on each other's way (the yard): creep on.
+        start = trip.travelled
+        probe = Trip(trip.target, trip.points, trip.cum, trip.lanes)
+        step = 0.02
+        ahead = step
+        while ahead <= FOLLOW_LOOK_M and start + ahead <= trip.length:
+            probe.travelled = start + ahead
+            x, y, _, _ = where(probe)
+            if any(math.dist((x, y), o) < ON_PATH_M for o in others):
+                room = max(0.0, ahead - FOLLOW_GAP_M)
+                if room == 0.0:
+                    self._blocked[car.vehicle_id] = waited + self._dt
+                return room
+            ahead += step
+        self._blocked[car.vehicle_id] = 0.0
+        return math.inf
 
     def _signal_room(self, trip: Trip) -> float:
         """How far the car may go before the next stop line it must wait at."""

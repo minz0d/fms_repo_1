@@ -4,7 +4,8 @@
 
 역할: 칸 합치기 (slot_fusion.fuse), 차선 고르기 (lane_frame), 차선 기준 (lane_ref), 나눔 선 기억
       (divider_memory) 이 함께 쓰는 설정값 FusionParams, 결과 칸 FusedSlot, 차선 기준을 실은 선 목록 Lines,
-      결과 이유 기록 why, 칸 고르기 pick_along. ROS 미사용.
+      결과 이유 기록 why, 칸 고르기 pick_along, 칸 안 물체 점 규칙 inside_slot
+      (평행·직각·주차장 줄 칸 공용). ROS 미사용.
 표준 칸 크기 (width, length) = 선 가운데 사이 간격. 카메라가 재는 선 위치가 선 (테이프) 가운데이고 칸 채움·이웃 칸 자리·
       경로 계획의 칸 선 상자가 모두 그 간격으로 계산하기 때문. 실물 판 = 안쪽 230 x 120 + 선 폭 10 = 240 x 130 mm
       (12-01 도면, 12-09 자 241 x 129.5). 다른 판 (시뮬 장면 = 선 가운데 230 x 120) 은 launch 인자
@@ -24,14 +25,13 @@ class FusionParams:
     length: float = 0.240  # 표준 칸 길이 = 나눔 선 가운데 간격 (m)
     tol_w: float = 0.025  # 폭 허용 (m)
     tol_l: float = 0.035  # 길이 허용 (m)
-    car_hl: float = 0.059  # 이웃 차 반 길이 (m)
     min_lane: float = 0.15  # 차선 쪽 선 최소 길이 (m)
     par_deg: float = 10.0  # 나란함 / 수직 판정 (deg)
-    overlap: float = 0.005  # 차체가 칸에 들어와도 되는 깊이 (m)
-    agree: float = 0.010  # 카메라 칸과 라이다 칸 중심 일치 허용 (m)
     lane_deg: float = 15.0  # 차선 쪽 선 = 로봇 진행 방향과 이 각도 안
     lane_merge: float = 0.010  # 기준 선과 이 안의 나란한 조각 = 같은 차선 쪽 선
-    occ_margin: float = 0.010  # 칸 안쪽 여유 (m, 선 위·이웃 물체 가장자리는 봐줌)
+    occ_margin: float = (
+        0.010  # 칸 옆·뒤 안쪽 여유 (m, 이웃 물체 가장자리는 봐줌, inside_slot)
+    )
     size_free: bool = False  # True = 표준 크기 없이 잰 네 변만
     len_min: float = 0.177  # size_free 칸 길이 하한 (로봇 118 x 1.5)
     len_max: float = 0.295  # size_free 칸 길이 상한 (로봇 x 2.5)
@@ -67,6 +67,22 @@ class Lines(list):
     """
 
     lane_ref = None
+
+
+def inside_slot(along, across, span, depth, m):
+    """Return the mask of object points inside a slot (any shape, one rule for every
+    slot kind). along: point positions along the row, span = the two divider lines.
+    across: distance from the entry line into the slot (0 ~ depth).
+    The margin m (lidar cell size) forgives an edge on the three sides where a
+    neighbour or a wall can stand (both dividers and the back line). The entry side has
+    no margin: an object on the entry line stands in the slot.
+    """
+    return (
+        (along > span[0] + m)
+        & (along < span[1] - m)
+        & (across >= 0)
+        & (across < depth - m)
+    )
 
 
 def why(diag, reason, **counts):

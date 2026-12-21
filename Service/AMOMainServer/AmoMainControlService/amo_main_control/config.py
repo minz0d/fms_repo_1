@@ -22,6 +22,30 @@ def _port(name: str, default: int) -> int:
     return port
 
 
+def _domains(text: str) -> tuple[int, ...]:
+    domains = tuple(int(d) for d in text.replace(' ', '').split(',') if d)
+    if any(not 0 <= d <= 232 for d in domains):
+        raise ValueError('AMO_ROS_DOMAINS must be ROS domain ids 0-232.')
+    return domains
+
+
+def _board_domain(text: str) -> int | None:
+    """AMO_SIGNAL_BOARDS: '' off, '1' the boards' own domain 71, or a domain id."""
+    text = text.strip()
+    if text in ('', '0'):
+        return None
+    domain = 71 if text == '1' else int(text)
+    if not 0 <= domain <= 232:
+        raise ValueError('AMO_SIGNAL_BOARDS must be 1 or a ROS domain id 0-232.')
+    return domain
+
+
+def _rule(text: str) -> str:
+    if text not in ('occupancy', 'reservation'):
+        raise ValueError('AMO_TRAFFIC must be occupancy or reservation.')
+    return text
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     host: str = '0.0.0.0'
@@ -38,6 +62,24 @@ class Settings:
     # Without a database: password of the in-memory admin@amo.local account.
     dev_password: str = field(default='', repr=False)
     sim_ride_every_s: float = 30.0
+    # ROS 2 domains to serve /amo/register in (Pinky 1-4 = 30-33). Empty: no ROS.
+    ros_domains: tuple[int, ...] = ()
+    vehicle_nos: tuple[str, ...] = ('PINKY-01', 'PINKY-02', 'PINKY-03', 'PINKY-04')
+    # Where idle vehicles go (ROS mode). DEPOT needs the depot-aisle turn the
+    # driving brain does not have yet (KC-154); a kerb stop avoids the yard.
+    home_place_key: str = 'DEPOT'
+    # Idle vehicles wait at the map's stands (W1-W4) instead of going home.
+    use_stands: bool = False
+    # Junction and merge rule: occupancy (default) or reservation.
+    junction_rule: str = 'occupancy'
+    # Road groups of the map no route may use, e.g. the ones a real robot cannot
+    # drive yet. Stops on them cannot be booked.
+    avoid_roads: tuple[str, ...] = ()
+    # Single lanes routes keep off, e.g. junction turns not yet driven on the track.
+    avoid_lanes: tuple[str, ...] = ()
+    # ROS mode: Main Control runs the junction signal plan and sends it to robots.
+    signal_master: bool = True
+    signal_boards_domain: int | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -52,4 +94,27 @@ class Settings:
             simulation=os.environ.get('AMO_SIMULATION', '') == '1',
             dev_password=os.environ.get('AMO_DEV_PASSWORD', ''),
             sim_ride_every_s=float(os.environ.get('AMO_SIM_RIDE_EVERY_S', 30)),
+            ros_domains=_domains(os.environ.get('AMO_ROS_DOMAINS', '')),
+            vehicle_nos=tuple(
+                n.strip()
+                for n in os.environ.get(
+                    'AMO_VEHICLE_NOS', 'PINKY-01,PINKY-02,PINKY-03,PINKY-04'
+                ).split(',')
+                if n.strip()
+            ),
+            home_place_key=os.environ.get('AMO_HOME_PLACE', 'DEPOT'),
+            use_stands=os.environ.get('AMO_STANDS', '') == '1',
+            junction_rule=_rule(os.environ.get('AMO_TRAFFIC', 'occupancy')),
+            signal_master=os.environ.get('AMO_SIGNAL_MASTER', '1') != '0',
+            signal_boards_domain=_board_domain(os.environ.get('AMO_SIGNAL_BOARDS', '')),
+            avoid_roads=tuple(
+                r.strip()
+                for r in os.environ.get('AMO_AVOID_ROADS', '').split(',')
+                if r.strip()
+            ),
+            avoid_lanes=tuple(
+                k.strip()
+                for k in os.environ.get('AMO_AVOID_LANES', '').split(',')
+                if k.strip()
+            ),
         )

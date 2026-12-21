@@ -15,7 +15,7 @@ from amode_drive.vision_link import (
     read_result,
 )
 
-AI = Path(__file__).resolve().parents[6] / 'experiments' / 'ai_interface' / 'udp'
+AI = Path(__file__).resolve().parents[6] / 'Server' / 'AMOAIServer' / 'udp'
 JPEG = b'\xff\xd8\xff' + bytes(range(256)) * 20 + b'\xff\xd9'
 
 

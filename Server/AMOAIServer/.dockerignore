@@ -1,0 +1,8 @@
+**/__pycache__
+**/*.pyc
+**/.env
+**/.venv
+**/*.log
+Vision/traffic/models/
+Vision/driving_perception/calibration/
+AMOAIInterface/

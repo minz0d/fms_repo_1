@@ -11,7 +11,8 @@
         model.
         mesh 는 package:// 경로 그대로 (월드 로더가 visual mesh 변환, collision mesh 는 라이다·충돌에 씀).
       - 로봇은 원점에 고정 (핑키 설정) 이므로 장면 전체를 start 의 역자세로 옮김.
-장면 YAML: board {x: [x0, x1], y: [y0, y1], color (기본 white)}, boxes [{name, center [x, y,
+장면 YAML: board {x: [x0, x1], y: [y0, y1], color (기본 white)}, floors [board 와 같은 모양: 덧붙인
+           바닥 색 (판 밖 출발 자리 등)], boxes [{name, center [x, y,
            z], size [x, y, z], color}], lines [{p0 [x, y], p1 [x, y], width, color}],
            parked [{x, y, yaw_deg}], start {x, y, yaw_deg} (m, deg, 장면 좌표)
 실행: 라이브러리 (scene_sim.launch.py, 단위 시험에서 호출)
@@ -102,6 +103,13 @@ def scene_poses(scene):
     return shift, parked
 
 
+def parked_frames(flat):
+    """(x, y, yaw) 를 이어 붙인 목록 -> [(tf 이름 parked_<i>, x, y, yaw), ...]."""
+    if len(flat) % 3:
+        raise ValueError(f'poses = x, y, yaw per parked robot: {len(flat)} values')
+    return [(f'parked_{i}', *flat[3 * i : 3 * i + 3]) for i in range(len(flat) // 3)]
+
+
 def build_scene_sdf(scene, urdf_xml=None):
     """장면 dict (+ 핑키 URDF 문자열, 세워 둔 핑키가 있을 때) -> SDF 문자열."""
     shift, parked = scene_poses(scene)
@@ -112,16 +120,17 @@ def build_scene_sdf(scene, urdf_xml=None):
     ET.SubElement(
         model, 'pose'
     ).text = f'{shift[0]:.4f} {shift[1]:.4f} 0 0 0 {shift[2]:.6f}'
-    if 'board' in scene:
-        (x0, x1), (y0, y1) = scene['board']['x'], scene['board']['y']
+    floors = ([scene['board']] if 'board' in scene else []) + scene.get('floors', [])
+    for i, floor in enumerate(floors):  # 판, 덧붙인 바닥 (입구 밖 등): 바닥 색만
+        (x0, x1), (y0, y1) = floor['x'], floor['y']
         add_box(
             model,
-            'board',
+            'board' if floor is scene.get('board') else f'floor_{i}',
             ((x0 + x1) / 2, (y0 + y1) / 2, 0.0001),
             (x1 - x0, y1 - y0, 0.0002),
-            scene['board'].get('color', 'white'),
+            floor.get('color', 'white'),
             collision=False,
-        )  # 바닥 색만
+        )
     for i, box in enumerate(scene.get('boxes', [])):
         add_box(
             model,

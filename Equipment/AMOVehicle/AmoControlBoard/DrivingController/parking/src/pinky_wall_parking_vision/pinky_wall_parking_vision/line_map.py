@@ -4,7 +4,8 @@
 
 역할: 차선을 따라 가며 찍은 영상들을 지도 좌표 (= 첫 장의 odom) 격자에 쌓아, 한 장으로는 안 보이는 변 (앞 나눔 선,
       연석 선 조각) 을 이어 칸을 찾는다. ROS 미사용.
-방법: docs/line_map.md 참고.
+방법: docs/line_map.md 참고. shot_lines = 마지막 한 장만의 선 (믿을 거리 안, 지도 좌표, 쌓지 않음: 직각
+      주차 중 가까이서 다시 재기)
 실행: 라이브러리 (runs/line_map_eval.py, test_line_map 에서 호출)
 """
 
@@ -25,7 +26,10 @@ from pinky_wall_parking_vision.line_extract import (
     ExtractParams,  # 선 뽑기 파라미터
     line_top,  # 선 칸 마스크
 )
-from pinky_wall_parking_vision.line_fit import fit_lines  # 직선 맞춤
+from pinky_wall_parking_vision.line_fit import (
+    fit_lines,  # 직선 맞춤
+    lines_ahead,  # 한 장의 선 (지도 좌표)
+)
 from pinky_wall_parking_vision.line_slot import (
     LineParams,  # 검출 파라미터
     find_slots,  # 칸 조건
@@ -37,6 +41,7 @@ from pinky_wall_parking_vision.map_math import (
     align,
     compose,
     corrected,
+    grid_affine,
     lane_of,
 )
 
@@ -46,7 +51,7 @@ class LineMap:
     poses.
     """
 
-    def __init__(self, cam=None, lp=None, mp=None, xp=None, sure=None):
+    def __init__(self, cam=None, lp=None, mp=None, xp=None, sure=None, extract=None):
         self.cam, self.lp, self.mp = (
             cam or Camera(),
             lp or LineParams(),
@@ -54,6 +59,7 @@ class LineMap:
         )
         self.sure = self.lp.far if sure is None else sure  # 믿을 거리 (m, 앞으로)
         self.xp = xp or ExtractParams()  # 선 뽑기 (대비 / 색)
+        self.extract = extract or line_top  # 선 칸 고르기 (룰, 또는 line_model)
         x0, x1, y0, y1 = self.mp.bounds
         self.size = (
             int(round((x1 - x0) / self.lp.res)) + 1,
@@ -67,6 +73,7 @@ class LineMap:
         )  # 믿을 거리 안에서 본 것만
         self.corr = (0.0, 0.0, 0.0)  # 지도 <- odom 보정
         self.ref, self.refs = None, []  # 지도 기준 차선 쪽 선
+        self.shot = None  # 마지막 장 (지도 자세, 선 칸 마스크) = shot_lines
 
     @classmethod
     def with_camera(cls, path, px_tol=None, **kw):
@@ -101,7 +108,7 @@ class LineMap:
         lp, cam = self.lp, self.cam
         occ = occluder_mask(boxes or [], cam, lp)
         # 선, 보인 영역
-        top = line_top(rgb, occ, cam, lp, self.xp)
+        top = self.extract(rgb, occ, cam, lp, self.xp)
         vis = top_view(255 - occ, cam, lp)
         lines = fit_lines(top, lp)
         obs = self.lane(lines, compose(self.corr, odom))
@@ -114,15 +121,8 @@ class LineMap:
         elif obs is not None and self.mp.correct:
             self.correct(obs, odom)
         pose = compose(self.corr, odom)
-        c, s = math.cos(pose[2]), math.sin(pose[2])
-        t = (
-            np.array([[c, -s], [s, c]]) @ [0.0, -lp.side]
-            + pose[:2]
-            - np.array(self.mp.bounds[::2])
-        ) / lp.res
-        m = np.array(
-            [[c, -s, t[0]], [s, c, t[1]]], np.float32
-        )  # 로봇 격자 -> 지도 격자
+        self.shot = (pose, top)
+        m = grid_affine(pose, lp, self.mp.bounds)  # 로봇 격자 -> 지도 격자
         near = int(self.sure / lp.res) + 1  # 믿을 거리 안의 열 수
         for hit, seen, n in (
             (self.hit, self.seen, top.shape[1]),
@@ -187,6 +187,12 @@ class LineMap:
             e = np.array([math.cos(th), math.sin(th)])
             out.append((th, d + n @ off, s0 + e @ off, s1 + e @ off))
         return out
+
+    def shot_lines(self):
+        """Return the lines of the last image alone within the sure range, map frame:
+        [((theta, d, s0, s1), ahead)] (line_fit.lines_ahead, nothing merged).
+        """
+        return [] if self.shot is None else lines_ahead(*self.shot, self.sure, self.lp)
 
     def slots(self):
         """Return SlotRect candidates in the map frame."""

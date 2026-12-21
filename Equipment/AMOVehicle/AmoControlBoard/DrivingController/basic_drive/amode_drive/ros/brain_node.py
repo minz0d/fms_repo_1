@@ -33,6 +33,7 @@ from amode_drive.ros.convert import (
     pose_of,
     stamp_s,
 )
+from amode_drive.scenarios import SCENARIOS
 from amode_drive.signals import heads_for, parse, phase_at
 
 
@@ -135,6 +136,19 @@ class BrainNode(Node):
         c, self.pending = self.pending, None
         if c.cmd == 'start':
             self.started, self.sign_v = c, math.inf
+            current = self.brain
+            moving = self.last is not None and abs(self.last.v) > 0.005
+            if (
+                moving
+                and isinstance(current, Brain)
+                and current.mission is not None
+                and c.name not in SCENARIOS
+                and current.retarget(list(c.stops), odom, c.name)
+            ):
+                # Same map, new stops, belief kept (Main Control re-route or a
+                # re-sent drive): no re-anchor while the robot may be moving.
+                self.get_logger().info(f'retarget {c.name}: from {c.stops[0]}')
+                return
             self.brain, self.dmap, stops = make_driver(
                 c.name, list(c.stops), self.full, self.doc, self.gate
             )
@@ -176,6 +190,9 @@ class BrainNode(Node):
         info = {'state': out.state, 'source': out.source, 'v': round(out.v, 3),
                 'w': round(out.w, 3), 'odom_stale': old, **out.info}  # fmt: skip
         info['mission'] = getattr(self.brain.mission, 'name', None)
+        loc = getattr(self.brain, 'loc', None)
+        if loc is not None and loc.ready:  # Map pose for the vehicle agent.
+            info['map_pose'] = [round(v, 4) for v in loc.to_map(odom)]
         self.status.publish(String(data=json.dumps(info)))
 
     def publish_route(self) -> None:

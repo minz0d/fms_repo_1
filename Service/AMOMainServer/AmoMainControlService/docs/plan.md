@@ -148,6 +148,63 @@ cd ../../.. && uv run python tests/repository/check_tree.py
   graph (`lane_graph.py`) instead of straight lines.
 - Done when: a fake Pinky node in each domain runs the taxi flow end to end; message
   loss, reordering between topics and a node restart are tested. Motion stays off.
+- Result (2026-12-14, simulated only): `amo_msgs` package (4 messages, `Register`
+  service); `adapters/ros` with `RclpyBus` (one context, node and executor thread per
+  domain), `RosVehicleLink` and `FakePinky`; `AMO_ROS_DOMAINS` turns it on. The link
+  code is tested without ROS on `MemoryBus` (4 domains, taxi flow, loss, reordering,
+  restart, duplicates, expiry). On real rclpy (classroom laptop, Jazzy, domain 77,
+  2026-12-14): amo_msgs built with colcon and `tests/ros/test_rclpy_link.py` passed
+  (register, status, STOP / RESUME with results and events over DDS).
+  Commands sent before a vehicle's first report of its new epoch wait in the link,
+  so the vehicle agent must publish a status right after registering. Signals
+  (domain 16, IF-11) and IF-06 are not part of this stage. A waiting ride is now
+  dispatched as soon as a vehicle's battery level is first known.
+
+### Stage 6b — Fleet routing and dispatch lookahead (done, simulated)
+
+- Branch: `feature/main-control-routing` (2026-12-15), on top of Stage 6.
+- Route delivery: every MOVE_TO carries the route Main Control planned on the lane
+  graph as the stops that pin it down (`amode_map.route.waypoints`: the lane after
+  each fork, each lane-change landing, the goal; IF-04 `route_lanes` / `route_s`,
+  `route_revision_id`, `revision_no`). The vehicle agent plans from where it is
+  through the stops still ahead, so a restart never sends it back.
+- Occupancy: lanes other connected vehicles stand on are closed when planning;
+  no route with closures falls back to the plain route. When a lane ahead on a
+  delivered route becomes occupied, APPLY_ROUTE with the next revision is sent
+  (checked on every status and on the tick, at most every 3 s per vehicle). A
+  refused APPLY_ROUTE does not hold the vehicle.
+- Dispatch lookahead: a vehicle whose ride ends within 120 s competes for the next
+  ride with its remaining time added (dwell 15 s per stop); if it beats every free
+  vehicle by 10 s the request waits for it (`DISPATCH_RESERVED`), recomputed on each
+  dispatch pass, no new DB columns.
+- Intersections and merges (IF-06 as behaviour, same branch): conflict zones
+  from the map (junction, three yield-line merges); a vehicle at an entry lane's
+  end is held with STOP (INTERSECTION_WAIT) while another is in the zone and
+  released with RESUME, one at a time; loop traffic has priority. The grant
+  messages of IF-06 can replace STOP/RESUME later without changing the rule.
+- Fleet simulation (tests/integration/fleet_sim.py): 4 real brains + 4 real agents
+  + this Main Control in the brain simulator World, 60 simulated minutes, a ride
+  every 30 s: 98 of 120 rides completed, no collision, 1 red-light run, every
+  vehicle's belief within 9 cm all hour, 405 missions (109 mid-drive re-targets),
+  47 holds all released - in a run where no vehicle went home. QA re-run with
+  depot returns: vehicles lose their belief in the depot aisle (KC-154) and the
+  fleet degrades (43/120, three collisions, all involving a lost vehicle). The
+  depot drive is the first blocker for fleet operation, not Main Control. Found and fixed on the way (vehicle side, for the
+  driving team to review): mid-drive re-anchoring, ZUPT not running between
+  rides and judging standstill by commanded speed, along-lane fit dragging the
+  belief back in bends; (Main Control side) the planner using the depot yard as
+  a detour, re-routes around moving traffic, DEPARTED reports refused after a
+  quick re-dispatch. Open: one same-lane nose-to-nose stop at minute 59, and
+  the merge wait as a vehicle-side rule (seeing the loop traffic itself).
+- Result (simulated): Main Control 156 tests pass; vehicle agent 16; maps 15.
+  Every stop-to-stop ride on G-3 (312 runs) and every single-lane-closure detour
+  (134 runs) driven through the brain simulator with the delivered waypoints:
+  all arrive, no red-light run, stop-line stops within -1..+49 mm. Found and
+  fixed on the way: the planner used the depot yard as a detour; it is now a
+  yard like the cargo lanes (start or goal only).
+  Physical check pending: a two-vehicle detour on the G-3 board, and whether the
+  brain follows the waypoint missions on the robot. Known limit: the brain's own
+  `close` cannot skip a Main Control waypoint; Main Control must re-route.
 
 ### Stage 7 — One real Pinky, then four
 

@@ -18,6 +18,7 @@ amode-map = { path = "../../../maps", editable = true }
 [project.scripts]
 amo-main-control = "amo_main_control.main:main"
 amo-main-control-account = "amo_main_control.account_cli:main"
+amo-fms = "amo_main_control.fms_cli:main"
 
 [dependency-groups]
 dev = [

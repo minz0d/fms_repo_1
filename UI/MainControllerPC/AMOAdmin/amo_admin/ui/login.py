@@ -1,7 +1,9 @@
 """Sign-in dialog: server address, e-mail and password.
 
 The password is sent once and never stored. The dialog stays open with the
-server's answer until sign-in succeeds or the user closes it.
+server's answer until sign-in succeeds or the user closes it. The e-mail and,
+for development, the password can be filled in from the environment
+(AMO_FMS_EMAIL, AMO_FMS_PASSWORD: the same names the amo-fms CLI reads).
 """
 
 from __future__ import annotations
@@ -22,7 +24,14 @@ from amo_admin.ui import labels
 
 
 class LoginDialog(QDialog):
-    def __init__(self, api: FmsApi, server: Server, parent=None) -> None:
+    def __init__(
+        self,
+        api: FmsApi,
+        server: Server,
+        parent=None,
+        email: str = '',
+        password: str = '',
+    ) -> None:
         super().__init__(parent)
         self.api = api
         self.setWindowTitle('AMoDE 관제 로그인')
@@ -30,9 +39,9 @@ class LoginDialog(QDialog):
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(server.port)
-        self.email = QLineEdit()
+        self.email = QLineEdit(email)
         self.email.setPlaceholderText('ops@example.com')
-        self.password = QLineEdit()
+        self.password = QLineEdit(password)
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.message = QLabel('')
         self.message.setObjectName('bad')

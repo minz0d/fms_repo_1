@@ -29,6 +29,7 @@ setup(
         'console_scripts': [
             'scan_realism_node = pinky_wall_parking_sim.scan_realism_node:main',
             'drive_lag_node = pinky_wall_parking_sim.drive_lag_node:main',
+            'parked_tf_node = pinky_wall_parking_sim.parked_tf_node:main',
         ],
     },
 )

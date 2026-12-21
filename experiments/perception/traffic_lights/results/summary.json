@@ -1,0 +1,725 @@
+{
+  "validation_images": 2733,
+  "test_images": 2730,
+  "thresholds": {
+    "vehicle_signal": [
+      195,
+      20
+    ],
+    "pedestrian_signal": [
+      105,
+      20
+    ]
+  },
+  "layouts": {
+    "vehicle_signal": [
+      [
+        "green",
+        0.23,
+        0.5
+      ],
+      [
+        "yellow",
+        0.5,
+        0.5
+      ],
+      [
+        "red",
+        0.77,
+        0.5
+      ]
+    ],
+    "pedestrian_signal": [
+      [
+        "red",
+        0.5,
+        0.3
+      ],
+      [
+        "green",
+        0.5,
+        0.68
+      ]
+    ]
+  },
+  "weight": "checkpoints/selected_best.pt",
+  "opencv_version": "5.1.0",
+  "cpu_threads": 1,
+  "classify_only": true,
+  "conditions": {
+    "yolo": {
+      "all": {
+        "total": 2730,
+        "correct": 2715,
+        "accuracy": 0.9945054945054945,
+        "macro_f1": 0.9926346626807216,
+        "unknown": 2,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 614,
+            "correct": 612,
+            "f1": 0.99836867862969
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9847856154910097
+          },
+          "green": {
+            "total": 1160,
+            "correct": 1160,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 600,
+            "correct": 587,
+            "f1": 0.9873843566021867
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 612,
+            "off": 2
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 1160
+          },
+          "off": {
+            "off": 587,
+            "yellow": 11,
+            "unknown": 2
+          }
+        }
+      },
+      "vehicle_signal": {
+        "total": 1746,
+        "correct": 1731,
+        "accuracy": 0.9914089347079038,
+        "macro_f1": 0.9893822932185163,
+        "unknown": 2,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 407,
+            "correct": 405,
+            "f1": 0.9975369458128078
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9847856154910097
+          },
+          "green": {
+            "total": 675,
+            "correct": 675,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 308,
+            "correct": 295,
+            "f1": 0.9752066115702479
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 405,
+            "off": 2
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 675
+          },
+          "off": {
+            "off": 295,
+            "yellow": 11,
+            "unknown": 2
+          }
+        }
+      },
+      "pedestrian_signal": {
+        "total": 984,
+        "correct": 984,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 207,
+            "correct": 207,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 485,
+            "correct": 485,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 292,
+            "correct": 292,
+            "f1": 1.0
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 207
+          },
+          "green": {
+            "green": 485
+          },
+          "off": {
+            "off": 292
+          }
+        }
+      }
+    },
+    "yolo_top1": {
+      "all": {
+        "total": 2730,
+        "correct": 2717,
+        "accuracy": 0.9952380952380953,
+        "macro_f1": 0.9930597742018794,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 614,
+            "correct": 612,
+            "f1": 0.99836867862969
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9847856154910097
+          },
+          "green": {
+            "total": 1160,
+            "correct": 1160,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 600,
+            "correct": 589,
+            "f1": 0.9890848026868178
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 612,
+            "off": 2
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 1160
+          },
+          "off": {
+            "off": 589,
+            "yellow": 11
+          }
+        }
+      },
+      "vehicle_signal": {
+        "total": 1746,
+        "correct": 1733,
+        "accuracy": 0.9925544100801833,
+        "macro_f1": 0.9902264393374866,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 407,
+            "correct": 405,
+            "f1": 0.9975369458128078
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9847856154910097
+          },
+          "green": {
+            "total": 675,
+            "correct": 675,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 308,
+            "correct": 297,
+            "f1": 0.9785831960461285
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 405,
+            "off": 2
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 675
+          },
+          "off": {
+            "off": 297,
+            "yellow": 11
+          }
+        }
+      },
+      "pedestrian_signal": {
+        "total": 984,
+        "correct": 984,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 207,
+            "correct": 207,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 485,
+            "correct": 485,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 292,
+            "correct": 292,
+            "f1": 1.0
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 207
+          },
+          "green": {
+            "green": 485
+          },
+          "off": {
+            "off": 292
+          }
+        }
+      }
+    },
+    "opencv": {
+      "all": {
+        "total": 2730,
+        "correct": 2703,
+        "accuracy": 0.9901098901098901,
+        "macro_f1": 0.9885197409974195,
+        "unknown": 4,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 614,
+            "correct": 599,
+            "f1": 0.9876339653751031
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9888888888888889
+          },
+          "green": {
+            "total": 1160,
+            "correct": 1160,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 600,
+            "correct": 588,
+            "f1": 0.9775561097256857
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 599,
+            "off": 15
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 1160
+          },
+          "off": {
+            "off": 588,
+            "yellow": 8,
+            "unknown": 4
+          }
+        }
+      },
+      "vehicle_signal": {
+        "total": 1746,
+        "correct": 1719,
+        "accuracy": 0.9845360824742269,
+        "macro_f1": 0.9816241705380694,
+        "unknown": 4,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 407,
+            "correct": 392,
+            "f1": 0.981226533166458
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9888888888888889
+          },
+          "green": {
+            "total": 675,
+            "correct": 675,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 308,
+            "correct": 296,
+            "f1": 0.9563812600969306
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 392,
+            "off": 15
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 675
+          },
+          "off": {
+            "off": 296,
+            "yellow": 8,
+            "unknown": 4
+          }
+        }
+      },
+      "pedestrian_signal": {
+        "total": 984,
+        "correct": 984,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 207,
+            "correct": 207,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 485,
+            "correct": 485,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 292,
+            "correct": 292,
+            "f1": 1.0
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 207
+          },
+          "green": {
+            "green": 485
+          },
+          "off": {
+            "off": 292
+          }
+        }
+      }
+    },
+    "yolo_grayscale": {
+      "all": {
+        "total": 2730,
+        "correct": 2546,
+        "accuracy": 0.9326007326007326,
+        "macro_f1": 0.9480909423527378,
+        "unknown": 54,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 614,
+            "correct": 611,
+            "f1": 0.9038461538461539
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 1160,
+            "correct": 1042,
+            "f1": 0.9464123524069028
+          },
+          "off": {
+            "total": 600,
+            "correct": 537,
+            "f1": 0.9421052631578948
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 611,
+            "off": 3
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 1042,
+            "unknown": 28,
+            "red": 90
+          },
+          "off": {
+            "off": 537,
+            "red": 37,
+            "unknown": 26
+          }
+        }
+      },
+      "vehicle_signal": {
+        "total": 1746,
+        "correct": 1562,
+        "accuracy": 0.8946162657502864,
+        "macro_f1": 0.9117307481791267,
+        "unknown": 54,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 407,
+            "correct": 404,
+            "f1": 0.8614072494669509
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 675,
+            "correct": 557,
+            "f1": 0.9042207792207793
+          },
+          "off": {
+            "total": 308,
+            "correct": 245,
+            "f1": 0.8812949640287769
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 404,
+            "off": 3
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 557,
+            "unknown": 28,
+            "red": 90
+          },
+          "off": {
+            "off": 245,
+            "red": 37,
+            "unknown": 26
+          }
+        }
+      },
+      "pedestrian_signal": {
+        "total": 984,
+        "correct": 984,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 207,
+            "correct": 207,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 485,
+            "correct": 485,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 292,
+            "correct": 292,
+            "f1": 1.0
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 207
+          },
+          "green": {
+            "green": 485
+          },
+          "off": {
+            "off": 292
+          }
+        }
+      }
+    },
+    "opencv_grayscale": {
+      "all": {
+        "total": 2730,
+        "correct": 2703,
+        "accuracy": 0.9901098901098901,
+        "macro_f1": 0.9885197409974195,
+        "unknown": 4,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 614,
+            "correct": 599,
+            "f1": 0.9876339653751031
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9888888888888889
+          },
+          "green": {
+            "total": 1160,
+            "correct": 1160,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 600,
+            "correct": 588,
+            "f1": 0.9775561097256857
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 599,
+            "off": 15
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 1160
+          },
+          "off": {
+            "off": 588,
+            "yellow": 8,
+            "unknown": 4
+          }
+        }
+      },
+      "vehicle_signal": {
+        "total": 1746,
+        "correct": 1719,
+        "accuracy": 0.9845360824742269,
+        "macro_f1": 0.9816241705380694,
+        "unknown": 4,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 407,
+            "correct": 392,
+            "f1": 0.981226533166458
+          },
+          "yellow": {
+            "total": 356,
+            "correct": 356,
+            "f1": 0.9888888888888889
+          },
+          "green": {
+            "total": 675,
+            "correct": 675,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 308,
+            "correct": 296,
+            "f1": 0.9563812600969306
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 392,
+            "off": 15
+          },
+          "yellow": {
+            "yellow": 356
+          },
+          "green": {
+            "green": 675
+          },
+          "off": {
+            "off": 296,
+            "yellow": 8,
+            "unknown": 4
+          }
+        }
+      },
+      "pedestrian_signal": {
+        "total": 984,
+        "correct": 984,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "unknown": 0,
+        "false_green": 0,
+        "per_state": {
+          "red": {
+            "total": 207,
+            "correct": 207,
+            "f1": 1.0
+          },
+          "green": {
+            "total": 485,
+            "correct": 485,
+            "f1": 1.0
+          },
+          "off": {
+            "total": 292,
+            "correct": 292,
+            "f1": 1.0
+          }
+        },
+        "confusion": {
+          "red": {
+            "red": 207
+          },
+          "green": {
+            "green": 485
+          },
+          "off": {
+            "off": 292
+          }
+        }
+      }
+    }
+  },
+  "cpu_ms": {
+    "yolo": {
+      "n": 200,
+      "median_ms": 2.9171945,
+      "p95_ms": 3.2572244
+    },
+    "opencv": {
+      "n": 200,
+      "median_ms": 0.09951750000000001,
+      "p95_ms": 0.12988904999999998
+    }
+  }
+}

@@ -4,10 +4,10 @@
 
 역할: 라이다가 본 물체 격자로 찬 이웃 칸과 칸 둘레 물체 (모양 무관, slot_neighbors) 를 정하고 평행 칸 경로 (slot_parallel)
       를 만들어 차량식으로 따라가 주차한다.
-- 구독: odom, scan, tf, 탐색이 넘긴 칸 (slot_goal.GoalInbox: goal, goal_size, goal_cars,
-  goal_occ). 발행:
+- 구독: odom, scan, tf, 탐색이 넘긴 칸 (slot_goal.GoalInbox: goal, goal_size, goal_occ).
+  발행:
   cmd_vel, slot_parallel/state, slot_parallel/path. 서비스: slot_parallel/start (Trigger)
-방법: OBSERVE (정지, 스캔 -> 물체 격자) -> PLAN -> DRIVE -> ALIGN -> DONE. 탐색이 이웃 차를 넘기면 OBSERVE
+방법: OBSERVE (정지, 스캔 -> 물체 격자) -> PLAN -> DRIVE -> ALIGN -> DONE. 탐색이 물체 격자를 넘기면 OBSERVE
       생략, PLAN 은 칸 안 경로부터 (settle 과 겹침). DRIVE 의 앞보기보다 짧은 기어와 ALIGN 은 방향 추종 (fine). 안전
       정지 = self_filter (odom 끊김, 차체에 닿는 스캔 점, 들린 앞판이 가리면 PAUSE 뒤 재개). 칸 = 파라미터 (실험) 또는
       goal (탐색 칸, 크기 = 같은 시각 goal_size)
@@ -91,6 +91,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                 ('laser_yaw_offset_deg', 0.0),
                 ('near_correction', False),
                 ('align_yaw_len', 0.02),
+                ('fail_first_plan', False),  # 시험용: 첫 계획을 실패로 (parallel_state)
             )
         }
         self.slot = Slot(
@@ -102,7 +103,7 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
         self.phase = 'IDLE'
         # 최신 odom, 닿을 수 있는 점, 라이다 tf
         self.odom = None
-        self.odom_t = 0.0
+        self.odom_t, self.plan_t = 0.0, 0.0  # 마지막 odom 시각, 계획 끝 시각
         self.pts = None
         self.lidar = None
         self.t0, self.gears, self.follow = 0.0, None, None  # 관측 시작, 경로, 추종
@@ -135,14 +136,11 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def on_timer(self):
-        if (
-            self.phase in ('OBSERVE', 'PLAN', 'DRIVE', 'ALIGN')
-            and self.now() - self.odom_t > self.p['odom_timeout']
-        ):
+        if self.odom_lost():
             return self.stop('STOP odom timeout')
-        box = self.inbox  # 탐색이 넘긴 크기·이웃 차
+        box = self.inbox  # 탐색이 넘긴 크기·물체 격자
         # 둘 다 왔으면 관측 생략
-        got = box.cars.get(self.goal_t) if self.goal_t in box.sizes else None
+        got = box.occ.get(self.goal_t) if self.goal_t in box.sizes else None
         if self.phase == 'OBSERVE' and (
             got is not None or self.now() - self.t0 >= self.p['observe_time']
         ):
@@ -159,14 +157,12 @@ class SlotParallelNode(ParallelState, ParallelInputs, ParallelSteps, Node):
                 )
             self.set_phase('PLAN')
             # 물체 격자
-            occ = (
-                box.occ.get(self.goal_t, [])
-                if got is not None
-                else self.view.occupied().tolist()
-            )
+            occ = got if got is not None else self.view.occupied().tolist()
             threading.Thread(target=self.plan, args=(occ,), daemon=True).start()
         elif self.phase == 'PLAN':
             self.cmd_pub.publish(Twist())  # 계획 중 정지
+        elif self.phase == 'READY' and not self.odom_fresh():
+            self.cmd_pub.publish(Twist())  # 계획 뒤 새 odom 을 기다림 (정지)
         elif self.phase == 'READY':
             # 짧은 기어 = ALIGN 과 같은 추종
             self.follow = PathFollower(self.gears, self.cp, self.fine)

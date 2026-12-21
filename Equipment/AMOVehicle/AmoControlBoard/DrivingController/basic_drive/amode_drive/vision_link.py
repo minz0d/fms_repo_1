@@ -1,6 +1,6 @@
 """Link to the vision team's AI Interface PC (no ROS here).
 
-Out: camera JPEGs as AMO2 datagrams (experiments/ai_interface/udp), so one
+Out: camera JPEGs as AMO2 datagrams (Server/AMOAIServer/udp), so one
 camera program on the Pinky feeds both the driving laptop and the AI PC.
 In: the `amo.vision-results.v1` JSON the AI PC posts to /vision/results;
 traffic lights become signal head states and speed signs a speed cap.

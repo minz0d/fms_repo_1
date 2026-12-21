@@ -6,6 +6,7 @@ import unittest
 from amode_map import export
 from amode_map import f17_features as feat
 from amode_map.f17 import build
+from amode_map.graph import RoadGraph
 from amode_map.validate import KNOWN_TIGHT, check, signal_distances, to_polyline
 
 
@@ -81,7 +82,8 @@ class ExportTest(unittest.TestCase):
         places = {p['id']: p for p in json.loads(export.dumps())['places']}
         stops = [f'S{n}' for n in range(1, 13)]
         bays = [f'D{n}' for n in range(1, 5)]
-        self.assertEqual(sorted(places), sorted([*stops, *bays, 'DEPOT']))
+        stands = [f'W{n}' for n in range(1, 5)]
+        self.assertEqual(sorted(places), sorted([*stops, *bays, *stands, 'DEPOT']))
         self.assertEqual(places['S1']['point'], [0.76, 1.015])
         self.assertEqual(places['S3']['name'], '지하철역')
         for stop in stops:  # Kerbside stops sit on a lane; names are unique.
@@ -89,8 +91,27 @@ class ExportTest(unittest.TestCase):
         names = [places[k]['name'] for k in [*stops, 'DEPOT']]
         self.assertEqual(len(set(names)), len(names))
         kinds = {p['kind'] for p in places.values()}
-        self.assertEqual(kinds, {'stop', 'depot', 'depot_bay'})  # No parking, no cargo.
+        # No parking, no cargo; stands are where idle vehicles wait.
+        self.assertEqual(kinds, {'stop', 'stand', 'depot', 'depot_bay'})
         self.assertEqual(places['DEPOT']['lanelet'], 'depot_aisle')
+
+    def test_stands_are_on_outer_lanes_clear_of_stops_and_merges(self) -> None:
+        graph = RoadGraph(json.loads(export.dumps()))
+        stands = graph.places_of('stand')
+        self.assertEqual(stands, ('W1', 'W2', 'W3', 'W4'))
+        stop_lanes = {graph.places[s][1] for s in graph.places_of('stop')}
+        zones = graph.conflict_zones()
+        lanes = [graph.places[w][1] for w in stands]
+        self.assertEqual(len(set(lanes)), len(lanes))  # One stand per lane.
+        for stand, lane_id in zip(stands, lanes, strict=True):
+            lane = graph.lanes[lane_id]
+            self.assertIsNotNone(lane.right, stand)  # Traffic passes inside.
+            self.assertNotIn(lane_id, stop_lanes, stand)
+            self.assertNotIn(lane.right, stop_lanes, stand)
+            _, s = graph.access(stand)
+            for zone in zones:
+                self.assertFalse(zone.occupies(lane_id, s), (stand, zone.key))
+                self.assertNotIn(lane_id, zone.entries, (stand, zone.key))
 
     def test_depot_turns_are_the_only_known_tight_bends(self) -> None:
         known = json.loads(export.dumps())['known_issues']

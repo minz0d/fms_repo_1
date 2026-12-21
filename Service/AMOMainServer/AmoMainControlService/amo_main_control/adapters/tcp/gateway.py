@@ -32,6 +32,8 @@ FMS_ROUTES = (
     ('GET', r'/api/operations'),
     ('POST', r'/api/vehicles/\d{1,18}/(stop|resume|restart-approval|recall)'),
     ('PUT', r'/api/vehicles/\d{1,18}/dispatch-enabled'),
+    ('POST', r'/api/rides'),
+    ('POST', r'/api/rides/\d{1,18}/(cancellations|passenger-checks)'),
 )
 
 

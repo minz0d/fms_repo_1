@@ -9,7 +9,7 @@ slot_fusion size_free (표준 칸 크기 없이) 단위 시험
       - 표준 방식: 연석 선이 표준 폭 허용 범위 (표준 +- tol_w) 밖이면 표준 폭으로 채움 (curb std) -> size_free 와 다름
       - 나눔 선 하나만: 후보 없음 (표준 방식은 선 하나 + 표준 길이로 칸을 만듦)
       - 연석 선 없음: 후보 없음, diag 이유 no curb line
-      - 선 없이 라이다 앞뒤 차만: 후보 없음 (라이다 빈 공간 칸 안 씀)
+      - 선 없이 라이다 앞뒤 물체만: 후보 없음 (표준 방식도 라이다 빈 공간 칸 안 씀, 12-13 원통 규칙 없앰)
       - 나눔 선 간격 150 mm (로봇 x 1.5 = 177 미만): 후보 없음. 320 mm (로봇 x 2.5 = 295 넘고, 둘로 나누면 160
         = 하한 미만):
         후보 없음. 400 mm: 칸 두 개 (200 mm) 로 나눔
@@ -69,7 +69,9 @@ ROBOT = to_map((0.3, 0.0)) + (ROT,)  # 로봇: 차선 위, 칸 쪽 진행
 
 def run(lines, free=True, cars=CARS, diag=None, mem=None):
     fp = mem.fp if mem else FusionParams(size_free=free)
-    return fuse(lines, [to_map(c) for c in cars], ROBOT, fp, diag=diag, mem=mem)
+    k = [i / 100 for i in range(-4, 5)]  # 이웃 = 라이다 물체 칸 (1 cm 격자, 모양 무관)
+    occ = [to_map((x + a, y + b)) for x, y in cars for a in k for b in k]
+    return fuse(lines, ROBOT, fp, diag=diag, occ=occ, mem=mem)
 
 
 def center_err(f, length=LEN):
@@ -111,7 +113,7 @@ def test_no_curb_line():
 
 def test_lidar_gap_only_is_not_a_slot():
     assert run([LANE, curb()]) == []
-    assert run([LANE, curb()], free=False)  # 표준 방식은 라이다 빈 공간 칸
+    assert run([LANE, curb()], free=False) == []  # 표준 방식도 나눔 선 없이는 칸 없음
 
 
 def test_length_limits():

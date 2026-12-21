@@ -15,6 +15,7 @@
      start_yaw: 로봇 출발 방향 (deg, 장면 좌표, + = 왼쪽). 비우면 YAML 그대로 (차선과 나란하지 않게 출발)
      rtf: 배속 (시뮬 초 / 실제 초, 기본 1). 시뮬 시각·주기·지연은 그대로, PC 가 못 따라가면 낼 수 있는 만큼만 (로그에 표시)
   3. 세워 둔 핑키 정답 위치 static tf: world -> parked_<i> (평가용)
+     parked_tf_node 하나가 모두 발행 (LOCALHOST 탐색은 한 PC 의 ROS 프로세스 32 개까지만 서로 찾음)
   4. lidar_model: ideal (기본, /scan 그대로) / real_c1 (scan_realism_node: /scan -> 실물 특성 -> /scan_real,
      값 = config/lidar_real_c1.yaml). 처리 노드는 scan:=/scan_real 로 remap
   5. drive_model: ideal (기본, 명령이 바로 반영) / real_pinky1 (drive_lag_node: /cmd_vel_cmd -> 실물 반응 지연 -> /cmd_vel,
