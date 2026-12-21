@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from amo_main_control.application.context import FmsContext
 from amo_main_control.application.records import Command, Vehicle
 from amo_main_control.application.routing import plan_for
+from amo_main_control.domain import vehicle_state
 from amo_main_control.domain.enums import (
     CommandStatus,
     CommandType,
@@ -127,6 +128,13 @@ def resume(ctx: FmsContext, vehicle: Vehicle) -> bool:
         return False
     has_dispatch = ctx.store.open_dispatch_of_vehicle(vehicle.id) is not None
     if vehicle.needs_home and not has_dispatch:
+        if vehicle_state.find(vehicle.state, S.TO_DEPOT) is None:
+            # No drive and no way home from here in the spec (e.g. IDLE away from
+            # home after a restart): wait here for the next ride. Sending it home
+            # made its STATE_CHANGED report invalid and, 5 s later, a
+            # STATE_MISMATCH that held it at the next pickup (track 2026-12-17).
+            vehicle.needs_home = False
+            return False
         return send_home(ctx, vehicle)  # FMS state may be stale; go home anyway.
     vehicle.needs_home = False
     target = target_of(ctx, vehicle)

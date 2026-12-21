@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -61,6 +62,7 @@ class RosVehicleLink:
         self._pending: dict[int, list[VehicleCommand]] = defaultdict(list)
         self._publish: dict[tuple[int, int], Callable[[Any], None]] = {}
         self.dropped = 0  # Reports with values outside the interface.
+        self.positions: dict[int, tuple[Any, float]] = {}  # Last status, monotonic.
 
     def attach(self, reports, links) -> None:
         self.reports, self.links = reports, links
@@ -70,6 +72,9 @@ class RosVehicleLink:
         assert self.links is not None, 'attach() first'
         for bus in self.buses.values():
             bus.serve(REGISTER, self._register_handler(bus))
+
+    def domain_of(self, vid: int) -> int | None:
+        return self._domain.get(vid)
 
     def close(self) -> None:
         for bus in self.buses.values():
@@ -164,6 +169,8 @@ class RosVehicleLink:
                 _log.warning('Vehicle %d: report dropped (%s)', vid, error)
                 return
             self._heard_from(vid, report.epoch)
+            if method == 'on_status':  # For the traffic feed (traffic_feed.py).
+                self.positions[vid] = (report, time.monotonic())
             getattr(self.reports, method)(report)  # FMS checks epoch, seq, ids.
 
         return receive

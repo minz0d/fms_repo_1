@@ -1,0 +1,9 @@
+Pure matching modules copied from:
+amode_localization_reusable_20261203/src/amode_localization/amode_localization
+
+Copied unchanged: __init__.py, matcher_search.py, matcher_coarse.py,
+matcher_fit.py, matcher_map.py, manual_footprint_model.py, occupancy.py,
+scan_geometry.py.
+
+No original ROS localizer, continuous tracking/recovery gate, motion driver,
+or original control manager is included in this subset.

@@ -1,0 +1,8 @@
+# Python 3.12 on the PC. ROS 2 Jazzy is provided by the OS.
+numpy==2.5.4
+opencv-python==5.1.0.95
+scipy==1.16.3
+ultralytics==8.4.215
+torch==2.11.0
+torchvision==0.26.0
+matplotlib==3.11.2

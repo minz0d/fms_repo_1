@@ -1,0 +1,20 @@
+# e039 measured geometry; candidate for G3 integration.
+# Valid only for 640x480 image rotated 180 degrees from captured raw image,
+# with the same sensor mode/crop as the calibration images.
+# Verify G3 rotation/crop and transform convention before driving.
+# Base frame: +X forward, +Y left, +Z up; optical: +x right, +y down, +z forward.
+# Pitch down 4.1583 deg, yaw left 3.6833 deg, optical-axis roll +1.1454 deg.
+geometry_status: surveyed
+calibration_id: pinky_e039_20261216
+image_size: [640, 480]
+camera_matrix:
+  - [554.198534000, 0.0, 320.345900000]
+  - [0.0, 553.747099000, 223.184913000]
+  - [0.0, 0.0, 1.000000000]
+distortion_coefficients: [0.071932890, -0.295829370, -0.003808610, -0.001442490, 0.0]
+optical_to_base:
+  - [0.062782369, -0.073632794, 0.995307282, 0.035000000]
+  - [-0.997828077, 0.015291391, 0.064072633, 0.0]
+  - [-0.019937479, -0.997168183, -0.072512839, 0.058000000]
+  - [0.0, 0.0, 0.0, 1.000000000]
+lane_width_m: 0.19
