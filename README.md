@@ -3,6 +3,10 @@
 이 저장소는 SW Architecture 개발용 도면을 기준으로 구성했습니다. 검증한 구성 요소를 `dev`에서 통합하고, 팀이 승인한 버전을 `main`에 반영합니다.
 재구성 전 실행 코드와 당시 문서는 [보존 태그](https://github.com/sesac-robotics/fms_repo_1/tree/archive/pre-reconstruction)에서 확인할 수 있습니다.
 
+## 비전과 신호등 제어
+
+처음 보는 분은 [Pinky Pro 비전과 신호등 제어 길잡이](docs/vision/README.md)에서 기능별 입출력과 실제 수신 기록 예시를 확인하세요. [주행 PC와 AI PC 연결 방법](README.vision.md)에는 두 노트북에서 실행할 명령이 있습니다.
+
 ## Git 작업 순서
 
 1. 최신 `dev`에서 개인 작업 브랜치(`feature/*`)를 만듭니다. 기존 브랜치에서 진행 중인 작업은 그대로 이어갈 수 있습니다.

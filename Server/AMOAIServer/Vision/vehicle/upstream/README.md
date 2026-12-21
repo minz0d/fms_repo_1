@@ -1,13 +1,13 @@
 # Pinky Pro 전방 차량 후미등 인식
 
-기존 차체와 후미등 ONNX 모델을 사용해 전방 후보 차량의 표시를 읽는다. 카메라 좌표에서 차체 높이와 위치로 대상을 선택하고, 두 차량에 겹쳐 소유자를 구분할 수 없는 후미등은 제외한다. 검출과 색상 판정, 추적, [점멸 규약](../../../../interfaces/vehicle_lights)을 순서대로 적용한다.
+기존 차체와 후미등 ONNX 모델을 사용해 전방 후보 차량의 표시를 읽는다. 카메라 좌표에서 차체 높이와 위치로 대상을 선택하고, 두 차량에 겹쳐 소유자를 구분할 수 없는 후미등은 제외한다. 검출과 색상 판정, 추적, [점멸 규약](../interfaces/vehicle_lights/README.md)을 순서대로 적용한다.
 
 ## 기존 4상태 결과 재사용
 
-저장소 루트에서 Python 3.12로 실행한다. 이 경로는 표준 라이브러리만 필요하다.
+아래 두 예시는 저장소 루트에서 `cd Server/AMOAIServer/Vision/vehicle`로 이동한 뒤 Python 3.12로 실행한다. 이 경로는 표준 라이브러리만 필요하다.
 
 ```bash
-python3 -m Service.AMOAIServer.Vision.vehicle_intention.tracks < detections.jsonl > intentions.jsonl
+python3 -m upstream.tracks < detections.jsonl > intentions.jsonl
 ```
 
 `car-light-test`의 `infer.py` 또는 `ros2_light_node.py`가 생성한 한 카메라의 JSON을 촬영 시각 순서대로 입력한다. `timestamp`는 초 단위이며 중복·역순 및 시계 종류 변경을 거부한다. 각 `track_id`의 `observed_light_state`와 신뢰도를 사용한다. 이전 `temporal_state`와 `allow_blink_hold`는 점멸 판정에 사용하지 않는다. 추적 ID가 없는 후보는 제외한다.
@@ -17,13 +17,13 @@ python3 -m Service.AMOAIServer.Vision.vehicle_intention.tracks < detections.json
 ## 기존 영상과 두 모델로 실행
 
 ```bash
-python3 -m pip install -r Service/AMOAIServer/Vision/vehicle_intention/requirements.txt
-python3 -m Service.AMOAIServer.Vision.vehicle_intention.cli \
-  --source "${VIDEO_PATH:?}" --vehicle-model "${AMO_VEHICLE_ONNX:?}" \
-  --light-model "${AMO_LIGHT_ONNX:?}" --output Service/AMOAIServer/Vision/vehicle_intention/output/run01
+python3 -m pip install -r upstream/requirements.txt
+python3 -m upstream.cli \
+  --source "${VIDEO_PATH:?}" --vehicle-model models/pinky_vehicle.onnx \
+  --light-model models/pinky_light.onnx --output "${OUTPUT_DIR:?}"
 ```
 
-[config.json](config.json)의 SHA-256과 일치하는 모델 두 개를 별도 제공한다. 기본 환경은 CPU와 화면 없는 OpenCV다. `--show`에는 GUI 지원 OpenCV, `--device cuda`에는 GPU용 ONNX Runtime이 필요하다. 새 출력 폴더에 `front_vehicle.mp4`, `observations.jsonl`, `summary.json`, `preview.jpg`를 저장한다. 차체 높이는 후보 순위를 위한 근사치이며 실제 거리는 미확정이다.
+[config.json](config.json)의 SHA-256과 일치하는 모델 두 개가 `models/`에 있다. `VIDEO_PATH`는 입력 영상, `OUTPUT_DIR`는 새 결과 폴더의 경로다. 기본 환경은 CPU와 화면 없는 OpenCV다. `--show`에는 GUI 지원 OpenCV, `--device cuda`에는 GPU용 ONNX Runtime이 필요하다. 새 출력 폴더에 `front_vehicle.mp4`, `observations.jsonl`, `summary.json`, `preview.jpg`를 저장한다. 차체 높이는 후보 순위를 위한 근사치이며 실제 거리는 미확정이다.
 
 ## 출처와 검증 범위
 
