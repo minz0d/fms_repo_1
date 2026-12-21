@@ -1,0 +1,16 @@
+[project]
+name = "doublecam-face-recognize"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy==2.2.6", "opencv-contrib-python==4.11.0.86", "mediapipe==0.10.35", "pillow==13.0.0"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.format]
+quote-style = "single"
+line-ending = "lf"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

@@ -1,0 +1,29 @@
+{
+  "unlabelled_relief_example": {
+    "source_csv": "20261202_161042_dense_relief.csv",
+    "elapsed_s": "50.461",
+    "label": "unlabelled",
+    "example_only": true,
+    "calibration_accepted": false,
+    "delta_h_mm": {
+      "tip_minus_brow_L": 43.808515072862505,
+      "tip_minus_brow_R": 41.52083700614541,
+      "tip_minus_cheek_L": 44.94977544296044,
+      "tip_minus_cheek_R": 43.5621838328687,
+      "tip_minus_jaw_L": 54.887075278677386,
+      "tip_minus_jaw_R": 59.40486282485032,
+      "tip_minus_chin_tip": 12.384810544715732
+    }
+  },
+  "screen_photo_development_example": {
+    "source": "User-provided demo screenshot; values used during threshold development, not an independent test",
+    "identity_cosine_A": 0.65,
+    "identity_cosine_B": 0.46,
+    "surface_nonplanarity_rms_mm": 1.44,
+    "surface_relief_p05_p95_mm": 4.02,
+    "nose_minus_brow_L_mm": -1.88,
+    "nose_minus_cheek_L_mm": -2.37,
+    "nose_minus_cheek_R_mm": -1.99,
+    "nose_minus_chin_tip_mm": 0.48
+  }
+}

@@ -1,0 +1,4 @@
+numpy==2.2.6
+opencv-contrib-python==4.11.0.86
+mediapipe==0.10.35
+pillow==13.0.0

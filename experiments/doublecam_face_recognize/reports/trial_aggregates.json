@@ -1,0 +1,471 @@
+{
+  "snapshot_at_utc": "2026-12-02T08:05:44.233235+00:00",
+  "unit": "complete numeric CSV record, not independent trial",
+  "trials": [
+    {
+      "source_file": "20261202_153512_real_89ca35.csv",
+      "complete_csv_sha256": "6eb445a02de4c46421da9f672e6282255ebc7fc8367f306252ebb3a0c37e6d94",
+      "records": 486,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "real": 486
+      },
+      "quality": {
+        "GEOMETRY_QUALITY_INSUFFICIENT": 414,
+        "GEOMETRY_VALID": 5,
+        "FACE_CLIPPED": 67
+      },
+      "pair_gap_ms_range": [
+        1.687772,
+        36.688382
+      ],
+      "clock_uncertainty_ms_range": [
+        2.6483025,
+        2.6483025
+      ],
+      "elapsed_s_range": [
+        0.007,
+        29.969
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_160141_dense_relief.csv",
+      "complete_csv_sha256": "86ad741b8350b6e24bee0d0a190e9f6edc529c078c55def269c3cf7c67c8beb9",
+      "records": 103,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 103
+      },
+      "status": {
+        "HEIGHTS_AVAILABLE": 52,
+        "INSUFFICIENT_REFERENCE_POINTS": 17,
+        "NOSE_TIP_UNRELIABLE": 3,
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 31
+      },
+      "pair_gap_ms_range": [
+        2.463048,
+        22.8487
+      ],
+      "clock_uncertainty_ms_range": [
+        2.7582245,
+        4.625871
+      ],
+      "elapsed_s_range": [
+        0.071,
+        56.341
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_160240_dense_relief.csv",
+      "complete_csv_sha256": "acbbb58d191d145f4d97e1c67d48cdfecdabcad00b4c337e5c98c3b14cb164ec",
+      "records": 140,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 140
+      },
+      "status": {
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 111,
+        "INSUFFICIENT_REFERENCE_POINTS": 17,
+        "HEIGHTS_AVAILABLE": 12
+      },
+      "pair_gap_ms_range": [
+        0.04914,
+        46.005184
+      ],
+      "clock_uncertainty_ms_range": [
+        2.7865995,
+        4.484579
+      ],
+      "elapsed_s_range": [
+        0.061,
+        74.649
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_160654_dense_relief.csv",
+      "complete_csv_sha256": "58403cfc64828e858ae4050b2fd156c378ddbd0fcb404530223eff3fcb985463",
+      "records": 123,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 123
+      },
+      "status": {
+        "INSUFFICIENT_REFERENCE_POINTS": 11,
+        "HEIGHTS_AVAILABLE": 75,
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 26,
+        "NOSE_TIP_UNRELIABLE": 11
+      },
+      "pair_gap_ms_range": [
+        4.256611,
+        24.298586
+      ],
+      "clock_uncertainty_ms_range": [
+        2.5722,
+        3.5737835
+      ],
+      "elapsed_s_range": [
+        0.0,
+        70.663
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_160807_dense_relief.csv",
+      "complete_csv_sha256": "74d1b9130d3f9316cc0a010034ddf9d25d6afa837be7bda23e9b5eb133c7839d",
+      "records": 278,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 278
+      },
+      "status": {
+        "HEIGHTS_AVAILABLE": 91,
+        "NOSE_TIP_UNRELIABLE": 13,
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 130,
+        "INSUFFICIENT_REFERENCE_POINTS": 43,
+        "TIME_QUALITY_INSUFFICIENT": 1
+      },
+      "pair_gap_ms_range": [
+        5.691371,
+        44.380384
+      ],
+      "clock_uncertainty_ms_range": [
+        2.6154825,
+        4.279954
+      ],
+      "elapsed_s_range": [
+        0.062,
+        152.693
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_161042_dense_relief.csv",
+      "complete_csv_sha256": "32f20fe7c467a4504cecfc7810c37ac3a4e452d55311d6ec2766e481011b2941",
+      "records": 891,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 891
+      },
+      "status": {
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 334,
+        "INSUFFICIENT_REFERENCE_POINTS": 89,
+        "HEIGHTS_AVAILABLE": 355,
+        "NOSE_TIP_UNRELIABLE": 108,
+        "TIME_QUALITY_INSUFFICIENT": 1,
+        "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 4
+      },
+      "pair_gap_ms_range": [
+        0.051427,
+        48.400589
+      ],
+      "clock_uncertainty_ms_range": [
+        2.1701035,
+        3.4721155
+      ],
+      "elapsed_s_range": [
+        0.071,
+        479.948
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_161844_dense_relief.csv",
+      "complete_csv_sha256": "18476e83e05caf600958a4d7e8df92ec844eb8a43c2fdf91a506be4d519e45a8",
+      "records": 542,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 542
+      },
+      "status": {
+        "NOSE_TIP_UNRELIABLE": 48,
+        "HEIGHTS_AVAILABLE": 275,
+        "INSUFFICIENT_REFERENCE_POINTS": 82,
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 88,
+        "TIME_QUALITY_INSUFFICIENT": 1,
+        "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 48
+      },
+      "geometry_evidence": {
+        "NO_RELIABLE_EVIDENCE": 282,
+        "COLLECTING_STABLE_EVIDENCE": 110,
+        "NONPLANAR_SURFACE_EVIDENCE": 112,
+        "FLAT_SURFACE_SUSPECT": 36,
+        "UNCERTAIN_GEOMETRY": 2
+      },
+      "liveness_verdict": {
+        "NOT_VERIFIED": 542
+      },
+      "liveness_verdict_pass_fraction": 0.0,
+      "pair_gap_ms_range": [
+        0.002967,
+        40.532294
+      ],
+      "clock_uncertainty_ms_range": [
+        2.3598165,
+        2.862728
+      ],
+      "elapsed_s_range": [
+        0.132,
+        292.501
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_162337_dense_relief.csv",
+      "complete_csv_sha256": "9b400f2e1fb9ab18dc3a9cb05a755249e016a8eeb32e98305d8c7eb19ad38995",
+      "records": 368,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 368
+      },
+      "status": {
+        "HEIGHTS_AVAILABLE": 145,
+        "INSUFFICIENT_REFERENCE_POINTS": 36,
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 159,
+        "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 12,
+        "NOSE_TIP_UNRELIABLE": 16
+      },
+      "geometry_evidence": {
+        "COLLECTING_STABLE_EVIDENCE": 42,
+        "NONPLANAR_SURFACE_EVIDENCE": 102,
+        "NO_RELIABLE_EVIDENCE": 224
+      },
+      "identity_verdict": {
+        "REJECT": 272,
+        "PASS": 96
+      },
+      "identity_verdict_pass_fraction": 0.2608695652173913,
+      "liveness_verdict": {
+        "REJECT": 336,
+        "PASS": 32
+      },
+      "liveness_verdict_pass_fraction": 0.08695652173913043,
+      "combined_verdict": {
+        "REJECT": 344,
+        "PASS": 24
+      },
+      "combined_verdict_pass_fraction": 0.06521739130434782,
+      "pair_gap_ms_range": [
+        0.0848,
+        37.218565
+      ],
+      "clock_uncertainty_ms_range": [
+        2.330105,
+        3.026444
+      ],
+      "elapsed_s_range": [
+        0.132,
+        198.421
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_162657_dense_relief.csv",
+      "complete_csv_sha256": "6ef7964759c641fb7b033cd01787b3cc29cb1ca37917539b61d912b2b9c91e84",
+      "records": 445,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 445
+      },
+      "status": {
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 78,
+        "HEIGHTS_AVAILABLE": 261,
+        "NOSE_TIP_UNRELIABLE": 24,
+        "INSUFFICIENT_REFERENCE_POINTS": 75,
+        "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 5,
+        "TIME_QUALITY_INSUFFICIENT": 1,
+        "DEGENERATE_FACE_REFERENCE": 1
+      },
+      "geometry_evidence": {
+        "NO_RELIABLE_EVIDENCE": 198,
+        "NONPLANAR_SURFACE_EVIDENCE": 182,
+        "COLLECTING_STABLE_EVIDENCE": 63,
+        "UNCERTAIN_GEOMETRY": 2
+      },
+      "identity_verdict": {
+        "REJECT": 257,
+        "PASS": 188
+      },
+      "identity_verdict_pass_fraction": 0.42247191011235957,
+      "liveness_verdict": {
+        "REJECT": 425,
+        "PASS": 20
+      },
+      "liveness_verdict_pass_fraction": 0.0449438202247191,
+      "combined_verdict": {
+        "REJECT": 428,
+        "PASS": 17
+      },
+      "combined_verdict_pass_fraction": 0.038202247191011236,
+      "pair_gap_ms_range": [
+        0.00399,
+        31.339705
+      ],
+      "clock_uncertainty_ms_range": [
+        2.3695285,
+        17.548087
+      ],
+      "elapsed_s_range": [
+        0.122,
+        247.465
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_163106_dense_relief.csv",
+      "complete_csv_sha256": "809423fd19dd09abb2b30b21813a498258c7af5cf0593ecbd1740c74cedbad87",
+      "records": 1530,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 1530
+      },
+      "status": {
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 478,
+        "HEIGHTS_AVAILABLE": 178,
+        "INSUFFICIENT_REFERENCE_POINTS": 497,
+        "NOSE_TIP_UNRELIABLE": 57,
+        "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 9,
+        "TIME_QUALITY_INSUFFICIENT": 310,
+        "DEGENERATE_FACE_REFERENCE": 1
+      },
+      "geometry_evidence": {
+        "NO_RELIABLE_EVIDENCE": 1360,
+        "NONPLANAR_SURFACE_EVIDENCE": 116,
+        "COLLECTING_STABLE_EVIDENCE": 54
+      },
+      "identity_verdict": {
+        "REJECT": 1455,
+        "PASS": 75
+      },
+      "identity_verdict_pass_fraction": 0.049019607843137254,
+      "liveness_verdict": {
+        "REJECT": 1530
+      },
+      "liveness_verdict_pass_fraction": 0.0,
+      "combined_verdict": {
+        "REJECT": 1530
+      },
+      "combined_verdict_pass_fraction": 0.0,
+      "pair_gap_ms_range": [
+        0.243778,
+        42.634725
+      ],
+      "clock_uncertainty_ms_range": [
+        2.267567,
+        28.235377
+      ],
+      "elapsed_s_range": [
+        0.132,
+        877.46
+      ],
+      "accuracy_established": false
+    },
+    {
+      "source_file": "20261202_164545_dense_relief.csv",
+      "complete_csv_sha256": "89d2cbf9ed556568c3e707e5dd4fd604bfa625b05094d9e50112da2f628fc38d",
+      "records": 2224,
+      "record_limit": null,
+      "ground_truth_counts": {
+        "unlabelled": 2224
+      },
+      "status": {
+        "INSUFFICIENT_REFERENCE_POINTS": 352,
+        "HEIGHTS_AVAILABLE": 529,
+        "NOSE_TIP_UNRELIABLE": 74,
+        "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 2,
+        "NEED_ONE_FACE_IN_BOTH_VIEWS": 1261,
+        "TIME_QUALITY_INSUFFICIENT": 5,
+        "DEGENERATE_FACE_REFERENCE": 1
+      },
+      "geometry_evidence": {
+        "NO_RELIABLE_EVIDENCE": 1729,
+        "COLLECTING_STABLE_EVIDENCE": 85,
+        "NONPLANAR_SURFACE_EVIDENCE": 406,
+        "FLAT_SURFACE_SUSPECT": 2,
+        "UNCERTAIN_GEOMETRY": 2
+      },
+      "identity_verdict": {
+        "REJECT": 2006,
+        "PASS": 218
+      },
+      "identity_verdict_pass_fraction": 0.09802158273381295,
+      "liveness_verdict": {
+        "REJECT": 1890,
+        "PASS": 334
+      },
+      "liveness_verdict_pass_fraction": 0.15017985611510792,
+      "combined_verdict": {
+        "REJECT": 2064,
+        "PASS": 160
+      },
+      "combined_verdict_pass_fraction": 0.07194244604316546,
+      "pair_gap_ms_range": [
+        0.051487,
+        44.910621
+      ],
+      "clock_uncertainty_ms_range": [
+        2.1846189664981157,
+        10.18093236400088
+      ],
+      "elapsed_s_range": [
+        0.131,
+        1198.25
+      ],
+      "accuracy_established": false
+    }
+  ],
+  "final_demo_first_272_records": {
+    "source_file": "20261202_164545_dense_relief.csv",
+    "complete_csv_sha256": "89d2cbf9ed556568c3e707e5dd4fd604bfa625b05094d9e50112da2f628fc38d",
+    "records": 272,
+    "record_limit": 272,
+    "ground_truth_counts": {
+      "unlabelled": 272
+    },
+    "status": {
+      "INSUFFICIENT_REFERENCE_POINTS": 54,
+      "HEIGHTS_AVAILABLE": 123,
+      "NOSE_TIP_UNRELIABLE": 18,
+      "REGISTERED_FACE_NOT_CONFIRMED_IN_CROWD": 2,
+      "NEED_ONE_FACE_IN_BOTH_VIEWS": 75
+    },
+    "geometry_evidence": {
+      "NO_RELIABLE_EVIDENCE": 159,
+      "COLLECTING_STABLE_EVIDENCE": 29,
+      "NONPLANAR_SURFACE_EVIDENCE": 82,
+      "FLAT_SURFACE_SUSPECT": 2
+    },
+    "identity_verdict": {
+      "REJECT": 194,
+      "PASS": 78
+    },
+    "identity_verdict_pass_fraction": 0.2867647058823529,
+    "liveness_verdict": {
+      "REJECT": 206,
+      "PASS": 66
+    },
+    "liveness_verdict_pass_fraction": 0.2426470588235294,
+    "combined_verdict": {
+      "REJECT": 223,
+      "PASS": 49
+    },
+    "combined_verdict_pass_fraction": 0.1801470588235294,
+    "pair_gap_ms_range": [
+      0.16953,
+      19.876559
+    ],
+    "clock_uncertainty_ms_range": [
+      2.4823964700031613,
+      10.046758206499469
+    ],
+    "elapsed_s_range": [
+      0.131,
+      147.517
+    ],
+    "accuracy_established": false
+  },
+  "accuracy_established": false,
+  "labelled_photo_or_replay_trials": 0
+}

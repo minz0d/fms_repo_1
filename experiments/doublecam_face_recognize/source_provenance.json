@@ -1,0 +1,18 @@
+{
+  "source_snapshot": "2026-12-02 final one-direction demo",
+  "project_name": "doublecam face recognize",
+  "original_files": {
+    "face_relief.py": "e1a7a926133ee53293611eda76acd7265e8cacb9bcd749770e060d75f1aba5e7",
+    "test_remote_clock.py": "fe4c989ce70ad23eee0c71bce53d6ae5a73f0b15864fefdb33ed3c78a71af903",
+    "test_face_relief.py": "d5607f9dd9a1f4a1f446357b3c3878859c88d4a47c6bc940bc733f842b9bc516",
+    "selftest.py": "58de67c4dde771bd384434a6ff6afa5facb5b602da806f23c3205c815ea9c282",
+    "face_identity_app.py": "5aa964fd75c2e9ff81431f2ba6645a5f843440eed13df6bbab8e69b1d0931e78",
+    "salvage_calibration.py": "a1f17533aef3758a0f3180d753775d58bcb7b23ccd36067a67d8506aff120236",
+    "face_shape_app.py": "6c94aa3f19cba3f345c9de99949a74216755d8166daf2bd61951414bdefa6832",
+    "ui_ko.py": "d0b5cca104f1c537fca1a5fd5096493a2248fbc339cae66b052a7a0dbe299943",
+    "test_demo_decision.py": "a42d5d1f7fa90539de1382b72fd24f4399578e100526e6633da67e1a842cfdee",
+    "demo_decision.py": "16909786acbc65f6e3f6d0ed20e2db85a53fece0133bc550d476e3364f1f7451",
+    "stereo_lab.py": "28303bd5d4295d446eaeffc41070e2efc0b70f9582c3272026f7a2e27085475a"
+  },
+  "changes": "Responsibility-based module extraction, configurable remote URL and project window title; experimental thresholds retained."
+}
