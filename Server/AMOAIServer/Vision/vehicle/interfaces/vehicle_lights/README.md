@@ -1,6 +1,6 @@
 # Pinky Pro 후미등 신호 규약
 
-[차량 표시기](../../Equipment/AMOVehicle/AmoControlBoard/DrivingController/tail_lights)와 [전방 차량 판독기](../../Service/AMOAIServer/Vision/vehicle_intention)는 [같은 상태표](__init__.py)를 사용한다. 좌우는 표시하는 차량 자체의 방향이다. 이 규약은 팀의 축소 차량 실험용이다.
+[차량 표시기](https://github.com/sesac-robotics/fms_repo_1/blob/ebb4c990c789ab2695c62cc625ed1571a06ba46b/Equipment/AMOVehicle/AmoControlBoard/DrivingController/tail_lights/README.md)와 [전방 차량 판독기](../../upstream/README.md)는 [같은 상태표](__init__.py)를 사용한다. 좌우는 표시하는 차량 자체의 방향이다. 이 규약은 팀의 축소 차량 실험용이다.
 
 | 동작 | 1초 구간 A | 1초 구간 B |
 |---|---|---|
@@ -16,7 +16,7 @@
 - 순간 관측이 없으면 `observation_valid`가 즉시 꺼진다. 관측 공백이 0.30초를 넘으면 전이 기록과 `intention_valid`를 해제하고, 0.60초를 넘으면 이전 표시도 `UNKNOWN`으로 바꾼다. 대상을 바꾸면 이전 차량 기록을 폐기한다.
 - `PENDING`은 판정 대기, `UNKNOWN`은 근거 부족이다. 둘 다 송신 명령으로 사용할 수 없다.
 
-저장소 루트에서 Python 3.12와 pytest로 검사한다.
+아래 검사는 [PR #25의 독립 실행 브랜치](https://github.com/sesac-robotics/fms_repo_1/pull/25)에서 제공한다. 해당 브랜치의 저장소 루트에서 Python 3.12와 pytest로 실행한다.
 
 ```bash
 python3 -m pytest -q Equipment/AMOVehicle/AmoControlBoard/DrivingController/tail_lights/tests Service/AMOAIServer/Vision/vehicle_intention/tests
