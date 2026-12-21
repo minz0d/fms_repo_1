@@ -800,11 +800,12 @@ def navigator(node, link):
 def traffic(node, link):
     """Other robots from Main Control (/amode/traffic) for the following distance."""
     import fms_traffic
+    from rclpy.qos import qos_profile_sensor_data as sd
     from std_msgs.msg import String
 
     t = fms_traffic.Traffic(link, node.get_logger().info)
     node.create_subscription(
-        String, '/amode/traffic', lambda m: t.on_message(m.data, node.now()), 5
+        String, '/amode/traffic', lambda m: t.on_message(m.data, node.now()), sd
     )
     state = 'on' if t.on else 'off'
     node.get_logger().info(f'FMS traffic {state} | stop gap {fms_traffic.STOP_M} m')
