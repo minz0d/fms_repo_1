@@ -4,7 +4,7 @@
 - 통계 기준: **2026-12-02 17:05:44 KST**에 읽은 완전한 CSV 기록. 이후 실행 중에 추가된 기록은 포함하지 않음
 - 프로젝트 이름: **doublecam face recognize**
 - 코드 브랜치: [doublecam-face-recognize](https://github.com/sesac-robotics/fms_repo_1/tree/doublecam-face-recognize/experiments/doublecam_face_recognize)
-- 문서 용도: Confluence에 옮겨 사용할 실험 보고서. 현재 Confluence에는 게시하지 않음
+- 관련 자료: [Confluence 실험 보고서](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/18645011)
 
 ## 1. 실험 목적과 현재 결론
 
@@ -163,9 +163,9 @@ UR-13과 SR-009는 호출한 사용자와 탑승자를 확인하고 불일치 �
 
 ## 10. 근거 자료와 재현 방법
 
-- 데이터 집계: [trial_aggregates.json](https://github.com/sesac-robotics/fms_repo_1/blob/doublecam-face-recognize/experiments/doublecam_face_recognize/reports/trial_aggregates.json). 스냅샷 CSV의 SHA-256, 파일별 분모·상태·정답 라벨, 첫 272개 기록 범위를 포함한다. 원시 CSV는 로컬에 보관하며 공개하지 않는다.
-- 보정 요약: [calibration_summary.json](https://github.com/sesac-robotics/fms_repo_1/blob/doublecam-face-recognize/experiments/doublecam_face_recognize/reports/calibration_summary.json). 사용한 7개 학습 자료와 6개 검사 자료의 수치를 포함한다.
-- 측정 예시: [geometry_examples.json](https://github.com/sesac-robotics/fms_repo_1/blob/doublecam-face-recognize/experiments/doublecam_face_recognize/reports/geometry_examples.json). 예시의 정답 미지정·개발 관찰 조건을 표시한다.
+- 데이터 집계: [trial_aggregates.json](trial_aggregates.json). 스냅샷 CSV의 SHA-256, 파일별 분모·상태·정답 라벨, 첫 272개 기록 범위를 포함한다. 원시 CSV는 로컬에 보관하며 공개하지 않는다.
+- 보정 요약: [calibration_summary.json](calibration_summary.json). 사용한 7개 학습 자료와 6개 검사 자료의 수치를 포함한다.
+- 측정 예시: [geometry_examples.json](geometry_examples.json). 예시의 정답 미지정·개발 관찰 조건을 표시한다.
 - 로컬 원본 근거: `20261202_153512_real_89ca35.csv`, 최종 파일과 `_config.json`, `calibration_diagnosis.json`, `salvage_strict_candidate.json`, `identity_enrollment_review.json`, `demo_readiness_check.json`.
 - 모델·방법: [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), [OpenCV SFace/YuNet](https://docs.opencv.org/4.x/d0/dd4/tutorial_dnn_face.html), [OpenCV calib3d](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html).
 - 팀 기준: [SR](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/557330), [인터페이스](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/8028663), [시나리오](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/8028678).

@@ -31,4 +31,4 @@ python3 -B Server/AMOAIServer/Vision/receipt_stub.py --vision-id 2 --port 18102
 python3 -B Server/AMOAIServer/Vision/receipt_stub.py --vision-id 3 --port 18103
 ```
 
-[AI Interface와 모의 재현](../AMOAIInterface/README.md)
+[AI Interface 실행 절차](../udp/README.md)
