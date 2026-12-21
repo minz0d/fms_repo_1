@@ -1,0 +1,31 @@
+name: esp32_signal_domain_bridge
+from_domain: 34
+to_domain: 71
+topics:
+  /esp32_signal_demo/cmd:
+    type: std_msgs/msg/String
+    qos:
+      reliability: reliable
+  /esp32_signal_demo/state:
+    type: std_msgs/msg/String
+    reversed: true
+    qos:
+      reliability: best_effort
+  /esp32_signal_demo/b/cmd:
+    type: std_msgs/msg/String
+    qos:
+      reliability: reliable
+  /esp32_signal_demo/b/state:
+    type: std_msgs/msg/String
+    reversed: true
+    qos:
+      reliability: best_effort
+  /esp32_signal_demo/c/cmd:
+    type: std_msgs/msg/String
+    qos:
+      reliability: reliable
+  /esp32_signal_demo/c/state:
+    type: std_msgs/msg/String
+    reversed: true
+    qos:
+      reliability: best_effort
