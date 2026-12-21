@@ -5,7 +5,7 @@
 
 역할: 한쪽 저장소의 git 추적 파일을 다른 쪽에 그대로 복사하고, 다른 쪽에만 있는 추적 파일은 지운다.
       두 저장소는 같은 모양 (src/pinky_wall_parking_*, tools, docs, colcon_defaults.yaml) 이고,
-      개인 저장소에만 있는 것 (KEEP: pinky_pro 서브모듈, ruff.toml 등) 은 건드리지 않는다.
+      개인 저장소에만 있는 것 (KEEP: pinky_pro 서브모듈, ruff.toml 등) 과 README·docs/images 는 건드리지 않는다.
       기본은 바뀔 파일 목록만 보여 줌. --apply 를 붙여야 복사하고, 어느 쪽이든 커밋 안 한 변경이 있으면
       멈춘다 (복사한 내용 = 보내는 쪽 커밋 그대로). 커밋·푸시는 하지 않음 (사용자가 직접).
 실행: python3 tools/repo/sync_parking.py to-personal            (팀 -> 개인, 목록만)
@@ -23,8 +23,16 @@ import sys  # 종료 코드
 from pathlib import Path  # 경로
 
 PARKING = 'Equipment/AMOVehicle/AmoControlBoard/DrivingController/parking'
-# 개인 저장소에만 있는 것 (복사·삭제 대상 아님)
-KEEP = ('.gitmodules', 'src/pinky_pro', 'ruff.toml', 'pyproject.toml', 'uv.lock')
+# 개인 저장소에만 있는 것과 저장소마다 따로 쓰는 README·그림 (복사·삭제 대상 아님)
+KEEP = (
+    '.gitmodules',
+    'src/pinky_pro',
+    'ruff.toml',
+    'pyproject.toml',
+    'uv.lock',
+    'README.md',
+    'docs/images',
+)
 
 
 def git(repo, *args):
