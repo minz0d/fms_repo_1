@@ -246,6 +246,7 @@ const liveActions = [
   ['GREEN', '녹색', 'green'], ['OFF', '소등'], ['DISARM', '출력 끄기'],
 ];
 let liveStates = {};
+let automatic = false;
 let sending = false;
 let commandVersion = 0;
 let timelineTimer = null;
@@ -331,6 +332,8 @@ function sendQueuedColors() {
 }
 
 function showLive() {
+  followLamp.disabled = automatic;
+  if (automatic) followLamp.checked = false;
   for (const { id, status, actions } of liveRows) {
     const state = stateFor(id);
     const armed = state.mode === 'ARMED_HIGH';
@@ -340,12 +343,14 @@ function showLive() {
     for (const { command, color, button } of actions) {
       const allowed = command === 'ARM HIGH' ? state.mode === 'DISARMED'
         : command === 'OFF' || armed || (canArm(state) && color);
-      button.disabled = !state.online || sending || !allowed;
+      button.disabled = automatic || !state.online || sending || !allowed;
       if (color) button.setAttribute('aria-pressed', String(state.online && armed && state.color === command));
     }
   }
   const available = heads.filter(head => canFollow(stateFor(head.id), true)).map(head => head.id);
-  const followStatus = !followLamp.checked ? '미리보기' : available.length
+  const followStatus = automatic
+    ? '서버 자동 운전 · 타임라인은 미리보기입니다. 실제 출력은 위 상태를 확인하세요.'
+    : !followLamp.checked ? '미리보기' : available.length
     ? `${available.join(', ')} 신호등을 연동했습니다. 타임라인을 이동하거나 재생하면 실물 신호가 바뀝니다.`
     : '제어 가능한 신호등이 없습니다. 타임라인은 미리보기로 동작합니다.';
   if (followMessage.textContent !== followStatus) followMessage.textContent = followStatus;
@@ -358,7 +363,10 @@ async function refreshLive() {
       const response = await fetch('/api/lights', { cache: 'no-store' });
       if (!response.ok) throw new Error();
       const value = await response.json();
-      if (!sending && version === commandVersion) liveStates = value;
+      if (!sending && version === commandVersion) {
+        liveStates = value;
+        automatic = value._automatic === true;
+      }
     } catch {
       if (!sending && version === commandVersion) liveStates = {};
     }
@@ -430,3 +438,4 @@ if (location.protocol === 'file:') {
 } else {
   refreshLive();
 }
+setPlaying(true);

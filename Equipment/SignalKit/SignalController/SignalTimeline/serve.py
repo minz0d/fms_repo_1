@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+from hmac import compare_digest
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +16,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
+from recovery import RecoverRed
 from std_msgs.msg import String
 
 ASSETS = {'/', '/index.html', '/timeline.css', '/timeline.js', '/map-g3.webp'}
@@ -86,12 +89,14 @@ class SignalChannel:
 
 
 class SignalBridge(Node):
-    def __init__(self):
+    def __init__(self, recover_heads=(), automatic=False):
         super().__init__('signal_timeline_bridge')
         self.channels = {
             head: SignalChannel(self, head, topic) for head, topic in TOPICS.items()
         }
         self._command_lock = Lock()
+        self.automatic = automatic
+        self.recovery = RecoverRed(self.channels, self._command_lock, recover_heads)
 
     def snapshot(self):
         return {head: channel.snapshot() for head, channel in self.channels.items()}
@@ -100,6 +105,20 @@ class SignalBridge(Node):
         with self._command_lock:
             target = self.channels[head]
             state = target.snapshot()
+            if (
+                self.automatic
+                and command in RELEASE_COLORS
+                and any(
+                    not peer['online']
+                    or peer.get('mode') != 'ARMED_HIGH'
+                    or (other != head and peer.get('color') != 'RED')
+                    for other, peer in self.snapshot().items()
+                )
+            ):
+                return HTTPStatus.CONFLICT, {
+                    'error': '신호등 연결 또는 적색 확인이 필요합니다.'
+                }
+            self.recovery.command(head, command)
             if command in RELEASE_COLORS and state.get('mode') == 'ARMED_HIGH':
                 for other, channel in self.channels.items():
                     if (
@@ -142,7 +161,10 @@ class ControlPage(SimpleHTTPRequestHandler):
         if path == '/api/light':
             self._json(HTTPStatus.OK, self.server.bridge.channels['A'].snapshot())
         elif path == '/api/lights':
-            self._json(HTTPStatus.OK, self.server.bridge.snapshot())
+            state = self.server.bridge.snapshot()
+            if self.server.cycle_token:
+                state['_automatic'] = True
+            self._json(HTTPStatus.OK, state)
         elif path in ASSETS:
             super().do_GET()
         else:
@@ -161,6 +183,15 @@ class ControlPage(SimpleHTTPRequestHandler):
             origin and origin not in {f'http://{host}' for host in local}
         ):
             self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        if self.server.cycle_token and not compare_digest(
+            self.headers.get('X-Signal-Cycle', '').encode('utf-8'),
+            self.server.cycle_token,
+        ):
+            self._json(
+                HTTPStatus.CONFLICT,
+                {'error': '서버 자동 운전 중에는 수동으로 제어할 수 없습니다.'},
+            )
             return
         try:
             length = int(self.headers.get('Content-Length', '0'))
@@ -189,22 +220,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8766)
     parser.add_argument('--domain-id', type=int, default=34)
+    parser.add_argument('--recover-red', nargs='+', choices=tuple(TOPICS), default=[])
     args = parser.parse_args()
     rclpy.init(domain_id=args.domain_id, signal_handler_options=SignalHandlerOptions.NO)
-    bridge = SignalBridge()
+    cycle_token = os.environ.get('AMODE_SIGNAL_CYCLE_TOKEN', '').encode()
+    bridge = SignalBridge(args.recover_red, automatic=bool(cycle_token))
     try:
         with ThreadingHTTPServer(('127.0.0.1', args.port), ControlPage) as server:
             server.bridge = bridge
+            server.cycle_token = cycle_token
             executor = SingleThreadedExecutor()
             executor.add_node(bridge)
             spin = Thread(target=executor.spin, daemon=True)
             spin.start()
+            if args.recover_red:
+                bridge.recovery.thread.start()
             print(f'http://127.0.0.1:{args.port}/', flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
             finally:
+                bridge.recovery.close()
                 executor.shutdown()
                 spin.join()
     finally:
