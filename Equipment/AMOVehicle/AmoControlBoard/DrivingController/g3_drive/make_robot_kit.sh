@@ -2,7 +2,7 @@
 # 새 로봇용 실행 폴더 만들기 (원본 폴더와 로봇의 기존 파일은 건드리지 않음).
 #  사용: bash make_robot_kit.sh <ROS_DOMAIN_ID> <로봇이름> [원본 키트 폴더] [카메라 보정 yaml]
 #   예:  bash make_robot_kit.sh 31 e039
-#        bash make_robot_kit.sh 31 e039 ~/fms_repo_1/g3_drive ~/calib/pinky_e039.yaml
+#        bash make_robot_kit.sh 31 e039 ~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/g3_drive ~/calib/pinky_e039.yaml
 #  만드는 것:
 #   ~/amode_pc/pc_env_d<ID>.sh   : ~/amode_pc/pc_env.sh 사본, ROS_DOMAIN_ID 만 변경
 #   <원본>_<이름>/                : 원본 사본. 도메인 변경, 전용 pc_env, tmux 세션 amode_pc<ID>,
@@ -15,6 +15,7 @@ src=${3:-$here}
 calib=${4:-}
 [[ "$dom" =~ ^[0-9]+$ ]] || { echo "도메인은 숫자" >&2; exit 1; }
 [[ -f "$src/run_drive_udp.sh" ]] || { echo "키트 폴더가 아님: $src" >&2; exit 1; }
+src=$(cd -P -- "$src" && pwd)
 dst=${src%/}_$name
 [[ ! -e "$dst" ]] || { echo "이미 있음: $dst (지우지 않음)" >&2; exit 1; }
 if [[ -n "$calib" ]]; then

@@ -2,9 +2,9 @@
 # Static preflight: no ROS nodes, Docker containers or robot connections.
 set -euo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-team=${AMODE_TEAM:-$HOME/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive}
+team=${AMODE_TEAM:-$kit/runtime/basic_drive}
 (cd "$team" && sha256sum --quiet -c "$kit/team.sha256")
-(cd "${AMODE_TURNS:-$HOME/amode_pc/turns_patch}" && sha256sum --quiet -c "$kit/r6b.sha256")
+(cd "${AMODE_TURNS:-$kit/runtime/turns_patch}" && sha256sum --quiet -c "$kit/r6b.sha256")
 for script in "$kit"/*.sh "$kit"/overlay/*.sh; do
     bash -n "$script"
 done
