@@ -6,7 +6,6 @@ Keys follow the client's parser (amo_fms/models.py at f73221a), plus
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
 
@@ -15,11 +14,20 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from amo_main_control.application.ports import SnapshotUnavailable
+from amo_main_control.application.snapshot_format import (
+    COMMAND_LIMIT,
+    LIMIT,
+    command_row,
+    utc,
+)
+from amo_main_control.domain import dispatch_policy as policy
+from amo_main_control.domain.enums import VehicleState
 
-_LIMIT = 50  # Newest requests and events.
 _VEHICLES = """
 SELECT v.id, v.vehicle_no, v.dispatch_enabled, state.state_to, fms.details AS fms,
-       t.battery_pct, t.x_m, t.y_m, t.yaw_rad, t.speed_mps
+       t.battery_pct, t.x_m, t.y_m, t.yaw_rad, t.speed_mps, t.received_at,
+       EXISTS (SELECT 1 FROM dispatches d
+               WHERE d.vehicle_id = v.id AND d.status = 'ASSIGNED') AS busy
 FROM vehicles v
 LEFT JOIN LATERAL (
     SELECT state_to FROM operation_events
@@ -30,7 +38,8 @@ LEFT JOIN LATERAL (
     WHERE vehicle_id = v.id AND state_scope = 'FMS' ORDER BY id DESC LIMIT 1
 ) fms ON TRUE
 LEFT JOIN LATERAL (
-    SELECT battery_pct, x_m, y_m, yaw_rad, speed_mps FROM telemetry_samples
+    SELECT battery_pct, x_m, y_m, yaw_rad, speed_mps, received_at
+    FROM telemetry_samples
     WHERE vehicle_id = v.id ORDER BY received_at DESC, id DESC LIMIT 1
 ) t ON TRUE
 ORDER BY v.vehicle_no
@@ -49,6 +58,12 @@ SELECT e.id, e.received_at, e.event_type, v.vehicle_no,
 FROM operation_events e LEFT JOIN vehicles v ON v.id = e.vehicle_id
 WHERE e.state_scope IS DISTINCT FROM 'FMS'
 ORDER BY e.received_at DESC, e.id DESC LIMIT %s
+"""
+_COMMANDS = """
+SELECT c.id, v.vehicle_no, c.command_type, coalesce(c.params, '{}') AS params,
+       c.status, c.outcome_code, c.issued_at, c.settled_at
+FROM vehicle_commands c LEFT JOIN vehicles v ON v.id = c.vehicle_id
+ORDER BY c.id DESC LIMIT %s
 """
 
 
@@ -90,8 +105,12 @@ class PgOperations:
             with self._pool.connection() as conn:
                 return {
                     'vehicles': [_vehicle(r) for r in conn.execute(_VEHICLES)],
-                    'requests': conn.execute(_REQUESTS, (_LIMIT,)).fetchall(),
-                    'events': [_event(r) for r in conn.execute(_EVENTS, (_LIMIT,))],
+                    'requests': conn.execute(_REQUESTS, (LIMIT,)).fetchall(),
+                    'events': [_event(r) for r in conn.execute(_EVENTS, (LIMIT,))],
+                    'commands': [
+                        command_row(*r.values())
+                        for r in conn.execute(_COMMANDS, (COMMAND_LIMIT,))
+                    ],
                     'signals': [
                         _signal(r)
                         for r in conn.execute(
@@ -119,13 +138,31 @@ def _vehicle(row: DictRow) -> dict[str, Any]:
         'speedMps': row['speed_mps'],
         'dispatchEnabled': row['dispatch_enabled'],
         'needsOperator': fms.get('awaitingRestart', False),
+        'lastReportAt': utc(row['received_at']) or fms.get('lastReportAt'),
+        'unavailableReason': _unavailable(row, fms),
     }
+
+
+def _unavailable(row: DictRow, fms: dict[str, Any]) -> str | None:
+    if not fms:
+        return 'NOT_REGISTERED'
+    candidate = policy.Candidate(
+        vehicle_id=row['id'],
+        state=VehicleState(row['state_to'] or VehicleState.CHARGING),
+        dispatch_enabled=row['dispatch_enabled'],
+        connected=fms.get('connection') == 'CONNECTED',
+        paused=bool(fms.get('awaitingRestart') or fms.get('stopped')),
+        has_open_dispatch=row['busy'],
+        battery_percent=row['battery_pct'],
+        pickup_eta_s=None,
+    )
+    return policy.unavailable_reason(candidate, policy.EnergyRule())
 
 
 def _event(row: DictRow) -> dict[str, Any]:
     return {
         'id': row['id'],
-        'time': _utc(row['received_at']),
+        'time': utc(row['received_at']),
         'type': row['event_type'],
         'vehicle': row['vehicle_no'],
         'detail': row['detail'],
@@ -134,7 +171,7 @@ def _event(row: DictRow) -> dict[str, Any]:
 
 def _signal(row: DictRow) -> dict[str, Any]:
     return {
-        'receivedAt': _utc(row['received_at']),
+        'receivedAt': utc(row['received_at']),
         'state': {
             'signalId': row['signal_id'],
             'seq': row['device_seq'],
@@ -156,7 +193,3 @@ def _signal(row: DictRow) -> dict[str, Any]:
             'commandResult': row['command_result'],
         },
     }
-
-
-def _utc(value: datetime) -> str:
-    return value.astimezone(UTC).isoformat().replace('+00:00', 'Z')

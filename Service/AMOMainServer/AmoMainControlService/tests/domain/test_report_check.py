@@ -48,7 +48,7 @@ def test_each_step_has_its_own_result_code() -> None:
         (replace(ARRIVED, dispatch_id=99), VIEW, set(), ResultCode.OTHER_DISPATCH),
         (replace(ARRIVED, command_id=1), VIEW, set(), ResultCode.UNKNOWN_COMMAND),
         (
-            replace(REPORT, state_to=VehicleState.TO_DEST),
+            replace(REPORT, state_to=VehicleState.STOPPED_WAIT),
             VIEW,
             set(),
             ResultCode.INVALID_TRANSITION,
@@ -86,3 +86,23 @@ def test_vehicle_facts_are_kept_whatever_the_dispatch() -> None:
         assert check_report(stop, VIEW, set()) is ResultCode.APPLIED
     moved = replace(REPORT, dispatch_id=99, command_id=1)  # Cancelled dispatch.
     assert check_report(moved, VIEW, set()) is ResultCode.APPLIED
+
+
+def test_event_about_an_earlier_command_is_judged_by_that_commands_dispatch() -> None:
+    """A DEPARTED for the drive home arrives after a new ride was assigned."""
+    view = VehicleView(
+        epoch='e',
+        last_seq={},
+        state=VehicleState.TO_DEPOT,
+        open_dispatch_id=9,
+        open_command_ids=frozenset({12}),
+        command_dispatch={11: 0, 12: 9},
+    )
+    home = Report(
+        'VEHICLE', 'k1', 1, 'e', 1, Stream.EVENT, 0, 11, VehicleEventType.DEPARTED
+    )
+    assert check_report(home, view, set()) is ResultCode.APPLIED
+    other = Report(
+        'VEHICLE', 'k2', 1, 'e', 2, Stream.EVENT, 7, 0, VehicleEventType.DEPARTED
+    )
+    assert check_report(other, view, set()) is ResultCode.OTHER_DISPATCH

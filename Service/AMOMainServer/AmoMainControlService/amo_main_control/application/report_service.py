@@ -11,6 +11,7 @@ from __future__ import annotations
 from amo_main_control.application import motion
 from amo_main_control.application.context import FmsContext
 from amo_main_control.application.dispatch_service import DispatchService
+from amo_main_control.application.intersections import IntersectionService
 from amo_main_control.application.messages import (
     CommandResultReport,
     VehicleEventReport,
@@ -18,6 +19,7 @@ from amo_main_control.application.messages import (
 )
 from amo_main_control.application.records import Vehicle
 from amo_main_control.application.report_event import report_event
+from amo_main_control.application.routing import RouteService
 from amo_main_control.application.state_watch import watch_mismatch
 from amo_main_control.domain import report_check as rc
 from amo_main_control.domain.dispatch_policy import DISPATCHABLE_STATES
@@ -44,7 +46,15 @@ _WAIT_AFTER_ARRIVAL = {
 
 
 class VehicleReportService:
-    def __init__(self, ctx: FmsContext, dispatch: DispatchService) -> None:
+    def __init__(
+        self,
+        ctx: FmsContext,
+        dispatch: DispatchService,
+        routing: RouteService | None = None,
+        intersections: IntersectionService | None = None,
+    ) -> None:
+        self.routing = routing
+        self.intersections = intersections
         self.ctx = ctx
         self.dispatch = dispatch
 
@@ -58,6 +68,11 @@ class VehicleReportService:
             last_seq=dict(vehicle.last_seq),
             state=vehicle.state,
             open_dispatch_id=dispatch.id if dispatch else 0,
+            command_dispatch={
+                c.id: c.dispatch_id
+                for c in store.commands.values()
+                if c.vehicle_id == vehicle.id and c.epoch == vehicle.epoch
+            },
             open_command_ids=store.open_command_ids(vehicle.id, vehicle.epoch),
         )
 
@@ -182,9 +197,21 @@ class VehicleReportService:
             restored = self._consume(vehicle, rc.Stream.STATUS, report.seq, code)
             vehicle.x_m, vehicle.y_m = report.x_m, report.y_m
             vehicle.yaw_rad, vehicle.speed_mps = report.yaw_rad, report.speed_mps
+            level = vehicle.battery.level
             vehicle.battery.update(report.battery_v)
+            # A settled battery level can make a vehicle eligible (or not):
+            # without this a ride waiting since the vehicle connected would
+            # wait for the next request.
+            settled = vehicle.battery.level is not level
             watch_mismatch(ctx, vehicle, report.state)
+            if self.routing is not None:
+                # This vehicle may stand on another's route now, or the other
+                # way round: check them all (cheap, and throttled per vehicle).
+                for other in store.vehicles.values():
+                    self.routing.check(other)
+            if self.intersections is not None:
+                self.intersections.check()
         ctx.flush()
-        if restored:
+        if restored or settled:
             self.dispatch.try_dispatch()
         return code

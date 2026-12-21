@@ -1,0 +1,5 @@
+services:
+  ai-interface:
+    environment:
+      AMO_ROS_BENCHMARK: "1"
+      AMO_ROS_VISION_INTERVAL: ${AMO_ROS_VISION_INTERVAL:-0}

@@ -12,6 +12,14 @@ def test_table_has_the_25_transitions_after_the_initial_state() -> None:
     assert vehicle_state.INITIAL_STATE is S.CHARGING
 
 
+def test_proposed_transitions_are_kept_apart_from_the_spec_table() -> None:
+    assert [t.number for t in vehicle_state.PROPOSED] == [27, 28]
+    spec = {(t.source, t.target) for t in vehicle_state.TRANSITIONS}
+    assert not spec & {(t.source, t.target) for t in vehicle_state.PROPOSED}
+    assert vehicle_state.find(S.CHARGING, S.TO_DEST) is not None
+    assert vehicle_state.find(S.IDLE, S.TO_DEST) is not None
+
+
 def test_taxi_round_trip_is_allowed() -> None:
     path = [
         S.CHARGING,
@@ -31,7 +39,7 @@ def test_taxi_round_trip_is_allowed() -> None:
     ('source', 'target'),
     [
         (S.IDLE, S.CHARGING),  # Charging = waiting (12-04): no IDLE -> CHARGING.
-        (S.IDLE, S.TO_DEST),
+        (S.IDLE, S.STOPPED_WAIT),
         (S.TO_DEST, S.WAIT_BOARDING),
     ],
 )

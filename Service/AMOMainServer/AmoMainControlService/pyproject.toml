@@ -4,13 +4,21 @@ version = "0.1.0"
 description = "AMoDE Main Control and FMS core (Python rewrite)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "amode-map",
+    "bcrypt==5.1.0",
     "fastapi==0.165.2",
     "psycopg[binary,pool]==3.3.9",
+    "pyjwt==2.15.1",
     "uvicorn==0.56.0",
 ]
 
+[tool.uv.sources]
+amode-map = { path = "../../../maps", editable = true }
+
 [project.scripts]
 amo-main-control = "amo_main_control.main:main"
+amo-main-control-account = "amo_main_control.account_cli:main"
+amo-fms = "amo_main_control.fms_cli:main"
 
 [dependency-groups]
 dev = [

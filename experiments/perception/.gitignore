@@ -1,0 +1,12 @@
+__pycache__/
+.venv*/
+*.pt
+*.ckpt
+*.onnx
+*.engine
+*.mp4
+*.mov
+*.jpg
+*.png
+runs/
+data/

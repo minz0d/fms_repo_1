@@ -1,0 +1,74 @@
+{
+  "method": "Select training poses by planar homography RMS <=1 px in BOTH views; constrained pinhole model; all 6 original held-out poses retained",
+  "training_pairs": [
+    "pair_001",
+    "pair_007",
+    "pair_008",
+    "pair_021",
+    "pair_022",
+    "pair_023",
+    "pair_024"
+  ],
+  "validation": [
+    {
+      "pair": "pair_000",
+      "epipolar_p95_px": 1.581435141389481,
+      "reprojection_p95_px": 0.8062737466265049,
+      "edge_relative_error_p95": 0.030300652767920325
+    },
+    {
+      "pair": "pair_005",
+      "epipolar_p95_px": 1.0174606657911804,
+      "reprojection_p95_px": 0.5207368664542558,
+      "edge_relative_error_p95": 0.030852730430353435
+    },
+    {
+      "pair": "pair_010",
+      "epipolar_p95_px": 1.3964589855680332,
+      "reprojection_p95_px": 0.6939391089612628,
+      "edge_relative_error_p95": 0.0472448247259944
+    },
+    {
+      "pair": "pair_015",
+      "epipolar_p95_px": 1.068182334634412,
+      "reprojection_p95_px": 0.5369463036036822,
+      "edge_relative_error_p95": 0.02917301308852231
+    },
+    {
+      "pair": "pair_020",
+      "epipolar_p95_px": 1.923213490638895,
+      "reprojection_p95_px": 0.9993531260850501,
+      "edge_relative_error_p95": 0.03495146540817765
+    },
+    {
+      "pair": "pair_025",
+      "epipolar_p95_px": 1.166605950547163,
+      "reprojection_p95_px": 0.5912040374582195,
+      "edge_relative_error_p95": 0.025484513195357317
+    }
+  ],
+  "left_rms_px": 0.7566758794443741,
+  "right_rms_px": 0.6233798416652012,
+  "stereo_rms_px": 1.819382750946828,
+  "baseline_mm": 634.5411563555789,
+  "accepted": false,
+  "use": "EXPLORATORY_ONLY",
+  "note": "Strict overall gates NOT passed. Existing held-out poses used during development checks; not a fresh blind test. Per-frame quality gates remain enabled.",
+  "total_captured_pairs": 26,
+  "original_training_pairs": 20,
+  "retained_training_pairs": 7,
+  "held_out_pairs": 6,
+  "inner_corners": [
+    8,
+    6
+  ],
+  "cell_size_mm": [
+    30,
+    29
+  ],
+  "strict_gates": {
+    "max_camera_and_stereo_rms_px": 1.5,
+    "max_held_out_epipolar_p95_px": 2.0,
+    "max_held_out_relative_edge_error_p95": 0.15
+  }
+}

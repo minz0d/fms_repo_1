@@ -1,0 +1,3 @@
+[slot_search_node-1] [INFO] [1796570798.040480786] [slot_search]: slot search CRUISE
+[slot_search_node-1] [INFO] [1796570812.303717858] [slot_search]: row end: lane line ends at (0.498, -0.219), no free slot (robot 0.390 >= 0.216 m along the line)
+[slot_search_node-1] [INFO] [1796570812.304503991] [slot_search]: slot search FAIL

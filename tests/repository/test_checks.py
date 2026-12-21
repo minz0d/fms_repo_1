@@ -19,12 +19,10 @@ class RepositoryTests(unittest.TestCase):
         """Create a minimal guide inventory for each test."""
         self.files = {f'{path}/README.md': b'guide' for path in GUIDES}
 
-    def test_physical_line_boundary(self) -> None:
-        """Count blanks and a final unterminated line."""
-        self.files['test.py'] = b'\n' * 200
+    def test_long_source_is_allowed(self) -> None:
+        """Source files have no length limit."""
+        self.files['test.py'] = b'pass\n' * 1000
         self.assertEqual(check_files(self.files), [])
-        self.files['test.py'] += b'pass'
-        self.assertIn('201', check_files(self.files)[0])
 
     def test_bad_layout(self) -> None:
         """Reject missing guides, old roots, Java and Vue imports."""

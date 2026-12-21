@@ -1,43 +1,50 @@
 """FastAPI app factory.
 
-Route handlers are plain `def` functions; FastAPI runs them in a worker thread.
+The same app serves HTTP (port 18088) and, framed, TCP (port 18087); each port
+lets through only its own routes (adapters/tcp/gateway.py). Route handlers are
+plain `def` functions; FastAPI runs them in a worker thread.
 """
 
 from __future__ import annotations
 
-import hmac
-from typing import Annotated, Any
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from fastapi import FastAPI, Header, HTTPException
+from amo_main_control.adapters.db.accounts import AccountsUnavailable
+from amo_main_control.adapters.http.staff_routes import StaffApi, staff_router
+from amo_main_control.application.auth import AuthError
+from amo_main_control.application.operator_service import OperatorRefused
+from amo_main_control.application.ports import SnapshotUnavailable
+from amo_main_control.application.ride_service import NotFound, RideError
 
-from amo_main_control.application.ports import OperationsReader, SnapshotUnavailable
+_ERRORS: tuple[tuple[type[Exception], int, str | None], ...] = (
+    (AuthError, 401, 'UNAUTHORIZED'),
+    (AccountsUnavailable, 503, 'DATABASE_UNAVAILABLE'),
+    (SnapshotUnavailable, 503, 'DATABASE_UNAVAILABLE'),
+    (NotFound, 404, 'NOT_FOUND'),
+    (OperatorRefused, 409, None),  # The refusal code itself.
+    (RideError, 400, None),
+)
 
 
-def create_app(
-    operations: OperationsReader | None = None, dev_token: str = ''
-) -> FastAPI:
-    """`dev_token` guards the snapshot until Stage 5 adds real sessions.
-
-    Without a token or a reader the snapshot stays closed (503).
-    """
+def create_app(staff: StaffApi | None = None) -> FastAPI:
+    """Without `staff` only the health check is served."""
     app = FastAPI(title='AMoDE Main Control', version='0.1.0')
 
     @app.get('/api/health')
     def health() -> dict[str, str]:
         return {'status': 'UP'}
 
-    @app.get('/api/operations')
-    def snapshot(
-        authorization: Annotated[str, Header()] = '',
-    ) -> dict[str, Any]:
-        if operations is None or not dev_token:
-            raise HTTPException(503, 'OPERATIONS_NOT_CONFIGURED')
-        expected = f'Bearer {dev_token}'
-        if not hmac.compare_digest(authorization.encode(), expected.encode()):
-            raise HTTPException(401, 'UNAUTHORIZED')
-        try:
-            return operations()
-        except SnapshotUnavailable as error:
-            raise HTTPException(503, 'DATABASE_UNAVAILABLE') from error
-
+    if staff is not None:
+        app.include_router(staff_router(staff))
+    for kind, status, code in _ERRORS:
+        app.add_exception_handler(kind, _handler(status, code))
     return app
+
+
+def _handler(status: int, code: str | None):
+    async def handle(request: Request, error: Exception) -> JSONResponse:
+        detail = code or getattr(error, 'code', 'ERROR')
+        return JSONResponse({'detail': detail}, status_code=status)
+
+    return handle

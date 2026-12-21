@@ -9,12 +9,13 @@ approval; an unboarded ride on the way to its pickup goes to another vehicle.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 
-from amo_main_control.application import motion
+from amo_main_control.application import motion, restart
 from amo_main_control.application.context import OPEN_COMMAND, FmsContext
 from amo_main_control.application.dispatch_service import DispatchService
-from amo_main_control.application.records import Command
+from amo_main_control.application.records import Command, Vehicle
 from amo_main_control.domain.enums import CommandStatus, CommandType, VehicleState
 
 
@@ -69,18 +70,31 @@ class VehicleLinkService:
         self.dispatch.try_dispatch()  # A new vehicle may serve a waiting ride.
         return result
 
-    def approve_restart(self, vehicle_id: int) -> None:
-        """Operator approval after a reconnect, lost link, stop or failed drive."""
+    def approve_restart(
+        self,
+        vehicle_id: int,
+        guard: Callable[[Vehicle], None] | None = None,
+        details: dict | None = None,
+    ) -> None:
+        """Operator approval after a reconnect, lost link, stop or failed drive.
+
+        `guard` may refuse (raise) inside the same transaction, so the check and
+        the approval see the same vehicle.
+        """
         ctx = self.ctx
         with ctx.store.transaction() as store:
             vehicle = store.vehicles[vehicle_id]
+            if guard is not None:
+                guard(vehicle)
             vehicle.awaiting_restart = False
-            vehicle.state_mismatch_since = None
             ctx.event(
                 'RESTART_APPROVED',
                 f'restart-{vehicle_id}-{vehicle.epoch}-{ctx.now().isoformat()}',
                 vehicle_id=vehicle_id,
+                details=details or {},
             )
+            restart.settle(ctx, self.dispatch, vehicle)  # Review 3, items 1-2.
+            vehicle.state_mismatch_since = None
             if vehicle.stopped:
                 ctx.issue(vehicle, 0, CommandType.RESUME)  # Moves on RESUMED.
             else:

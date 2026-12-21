@@ -1,0 +1,8 @@
+services:
+  ai-interface:
+    image: amo-ai-interface-udp:local
+    build:
+      dockerfile: Dockerfile
+      args: !reset {}
+    environment:
+      AMO_ROS_CAMERA: "0"

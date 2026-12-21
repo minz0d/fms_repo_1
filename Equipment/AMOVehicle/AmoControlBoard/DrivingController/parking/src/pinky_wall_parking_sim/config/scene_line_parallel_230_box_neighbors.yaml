@@ -1,0 +1,20 @@
+# src/pinky_wall_parking_sim/config/scene_line_parallel_230_box_neighbors.yaml - 230 mm 칸, 앞뒤 칸에 핑키 대신 상자
+#
+# scene_line_parallel_230.yaml 과 같은 칸 배치 (가운데 빈 칸 중심 (0.600, -0.200)). 앞뒤 칸 가운데 (x 0.370 / 0.830) 에
+# 핑키 차체 크기 이하의 상자 110 x 100 mm, 높이 180 mm. 원통이 아니라 "이웃 차" 로는 잡히지 않음.
+# 기대: 카메라 선으로 가운데 칸을 찾고 라이다로 칸 안에 물체 없음을 확인 (cam+lidar) -> 주차.
+#       주차 경로는 이웃 칸 선을 넘지 않는 조건 (keep_lines) 으로 상자를 피함. 세워 둔 핑키가 없어 평가의 이웃 간격은 n/a.
+name: line_parallel_230_box_neighbors
+board: {x: [-0.40, 1.40], y: [-0.32, 0.50]}
+boxes:
+  - {name: rear_box, center: [0.370, -0.200, 0.090], size: [0.110, 0.100, 0.180], color: gray}
+  - {name: front_box, center: [0.830, -0.200, 0.090], size: [0.110, 0.100, 0.180], color: gray}
+lines:
+  - {name: curb_line, p0: [0.255, -0.260], p1: [0.945, -0.260]}
+  - {name: lane_line, p0: [0.255, -0.140], p1: [0.945, -0.140]}
+  - {name: div_0, p0: [0.255, -0.260], p1: [0.255, -0.140]}
+  - {name: div_1, p0: [0.485, -0.260], p1: [0.485, -0.140]}
+  - {name: div_2, p0: [0.715, -0.260], p1: [0.715, -0.140]}
+  - {name: div_3, p0: [0.945, -0.260], p1: [0.945, -0.140]}
+parked: []
+start: {x: 0.0, y: 0.0, yaw_deg: 0}

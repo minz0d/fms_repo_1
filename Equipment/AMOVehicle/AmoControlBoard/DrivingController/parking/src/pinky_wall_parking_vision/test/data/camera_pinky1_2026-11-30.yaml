@@ -1,0 +1,36 @@
+# 시험 전용 사본: 2026-11-30 보정값 (tilt 9.7, roll -2.3, cam_z 0.0598). 로봇은 config/camera_pinky1.yaml 을 씀
+# test_border_streaks, test_occluders 의 실물 영상 기준 숫자를 이 값으로 잡았으므로 그 시험은 이 파일로 계산함
+# 핑키 1호기 앞 카메라 보정 (2026-11-30)
+# 내부 값: ROS camera_calibration (체커보드 8 x 6, 30 mm, 34 장, 압축 영상), 확인 lin 0.24~0.39 px
+# 외부 값: 바닥 판 체커보드 solvePnP (runs/cam_extrinsic.py, 세 위치 중앙값), 기준 = 로봇이 선 바닥 윗면
+#   tilt_deg 아래로 + (9.67 / 9.79 / 9.61), roll_deg 카메라 오른쪽 위로 + (-2.33 / -2.51 / -2.07, +-0.2), cam_z m (60.1 / 59.8 / 59.7 mm)
+#   카메라 앞뒤 x, 좌우 y, 좌우 방향 yaw 는 재지 않음 (URDF 값 사용)
+image_width: 640
+image_height: 480
+camera_name: pinky1
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [574.89913,   0.     , 325.60429,
+           0.     , 573.94904, 255.67876,
+           0.     ,   0.     ,   1.     ]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.087081, -0.246096, 0.005906, 0.002503, 0.000000]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1., 0., 0.,
+         0., 1., 0.,
+         0., 0., 1.]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [576.15662,   0.     , 326.72519,   0.     ,
+           0.     , 577.09418, 257.11161,   0.     ,
+           0.     ,   0.     ,   1.     ,   0.     ]
+tilt_deg: 9.7
+roll_deg: -2.3
+cam_z: 0.0598

@@ -51,7 +51,16 @@ TRANSITIONS: tuple[Transition, ...] = (
     Transition(26, S.PARK_WAIT, S.TO_DEST, 'destination entered', 'rent'),
 )
 
-_BY_PAIR = {(t.source, t.target): t for t in TRANSITIONS}
+# Proposals, not in the spec table yet (Interface v2 / State Architecture):
+# a vehicle that rebooted with a passenger on board starts again in CHARGING
+# (or IDLE) and, after the operator's restart approval, drives on to the
+# destination. Decided by the control team lead on 2026-12-08.
+PROPOSED: tuple[Transition, ...] = (
+    Transition(27, S.CHARGING, S.TO_DEST, 'ride resumed after reboot', 'all'),
+    Transition(28, S.IDLE, S.TO_DEST, 'ride resumed after reboot', 'all'),
+)
+
+_BY_PAIR = {(t.source, t.target): t for t in TRANSITIONS + PROPOSED}
 
 
 class InvalidTransition(ValueError):
@@ -71,4 +80,4 @@ def check(source: S, target: S) -> Transition:
 
 
 def targets(source: S) -> frozenset[S]:
-    return frozenset(t.target for t in TRANSITIONS if t.source == source)
+    return frozenset(t.target for t in TRANSITIONS + PROPOSED if t.source == source)

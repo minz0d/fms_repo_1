@@ -1,0 +1,76 @@
+name: amo-ai-interface-ros2
+
+x-vision: &vision
+  image: amo-ai-ros2-vision:local
+  pull_policy: never
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=1).close()"]
+    interval: 2s
+    timeout: 2s
+    retries: 10
+
+services:
+  ai-interface:
+    image: amo-ai-ros2-interface:local
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        AMO_ROS_IMAGE: ${AMO_ROS_IMAGE:-osrf/ros:jazzy-desktop-full}
+    network_mode: host
+    environment:
+      AMO_ROBOT_IDS: ${AMO_ROBOT_IDS:-pinky_de7b}
+      AMO_PINKY_LANE_RESULTS: ${AMO_PINKY_LANE_RESULTS:-0}
+      AMO_INTERFACE_PREVIEW_HOST: 127.0.0.1
+      AMO_INTERFACE_PREVIEW_PORT: ${AMO_PREVIEW_PORT:-18080}
+      AMO_VISION_ENDPOINTS: '{"driving-perception":"http://127.0.0.1:${AMO_VISION_PORT_1:-18101}/infer","traffic-rules":"http://127.0.0.1:${AMO_VISION_PORT_2:-18102}/infer","direction-recognition":"http://127.0.0.1:${AMO_VISION_PORT_3:-18103}/infer"}'
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-37}
+      ROS_AUTOMATIC_DISCOVERY_RANGE: SUBNET
+      ROS_STATIC_PEERS: ${AMO_PINKY_IP:-127.0.0.1}
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os,urllib.request; port=os.environ['AMO_INTERFACE_PREVIEW_PORT']; urllib.request.urlopen('http://127.0.0.1:'+port+'/health', timeout=1).close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+    depends_on:
+      driving-perception:
+        condition: service_healthy
+      traffic-rules:
+        condition: service_healthy
+      direction-recognition:
+        condition: service_healthy
+
+  driving-perception:
+    <<: *vision
+    image: amo-ai-ros2-lane-v4:local
+    build:
+      context: .
+      dockerfile: vision/driving_perception/Dockerfile
+    volumes:
+      - type: bind
+        source: ${AMO_LANE_CALIBRATION_DIR:-./vision/driving_perception/calibration}
+        target: /calibration
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${AMO_VISION_PORT_1:-18101}:8000"
+
+  traffic-rules:
+    <<: *vision
+    build:
+      context: .
+      dockerfile: vision/Dockerfile
+    ports:
+      - "127.0.0.1:${AMO_VISION_PORT_2:-18102}:8000"
+    environment:
+      VISION_ID: "2"
+
+  direction-recognition:
+    <<: *vision
+    ports:
+      - "127.0.0.1:${AMO_VISION_PORT_3:-18103}:8000"
+    environment:
+      VISION_ID: "3"

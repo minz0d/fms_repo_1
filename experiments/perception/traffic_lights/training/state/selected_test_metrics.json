@@ -1,0 +1,176 @@
+{
+  "overall": {
+    "images": 2730,
+    "top1": 0.9952380952380953,
+    "macro_f1": 0.9930597742018794,
+    "red_or_off_as_green": 0,
+    "per_color": {
+      "red": {
+        "count": 614,
+        "recall": 0.996742671009772,
+        "precision": 1.0,
+        "f1": 0.99836867862969
+      },
+      "yellow": {
+        "count": 356,
+        "recall": 1.0,
+        "precision": 0.9700272479564033,
+        "f1": 0.9847856154910097
+      },
+      "green": {
+        "count": 1160,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      },
+      "off": {
+        "count": 600,
+        "recall": 0.9816666666666667,
+        "precision": 0.9966159052453468,
+        "f1": 0.9890848026868178
+      }
+    },
+    "confusion": {
+      "red": {
+        "red": 612,
+        "yellow": 0,
+        "green": 0,
+        "off": 2
+      },
+      "yellow": {
+        "red": 0,
+        "yellow": 356,
+        "green": 0,
+        "off": 0
+      },
+      "green": {
+        "red": 0,
+        "yellow": 0,
+        "green": 1160,
+        "off": 0
+      },
+      "off": {
+        "red": 0,
+        "yellow": 11,
+        "green": 0,
+        "off": 589
+      }
+    }
+  },
+  "pedestrian_signal": {
+    "images": 984,
+    "top1": 1.0,
+    "macro_f1": 1.0,
+    "red_or_off_as_green": 0,
+    "per_color": {
+      "red": {
+        "count": 207,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      },
+      "yellow": {
+        "count": 0,
+        "recall": null,
+        "precision": 0.0,
+        "f1": null
+      },
+      "green": {
+        "count": 485,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      },
+      "off": {
+        "count": 292,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      }
+    },
+    "confusion": {
+      "red": {
+        "red": 207,
+        "yellow": 0,
+        "green": 0,
+        "off": 0
+      },
+      "yellow": {
+        "red": 0,
+        "yellow": 0,
+        "green": 0,
+        "off": 0
+      },
+      "green": {
+        "red": 0,
+        "yellow": 0,
+        "green": 485,
+        "off": 0
+      },
+      "off": {
+        "red": 0,
+        "yellow": 0,
+        "green": 0,
+        "off": 292
+      }
+    }
+  },
+  "vehicle_signal": {
+    "images": 1746,
+    "top1": 0.9925544100801833,
+    "macro_f1": 0.9902264393374866,
+    "red_or_off_as_green": 0,
+    "per_color": {
+      "red": {
+        "count": 407,
+        "recall": 0.995085995085995,
+        "precision": 1.0,
+        "f1": 0.9975369458128078
+      },
+      "yellow": {
+        "count": 356,
+        "recall": 1.0,
+        "precision": 0.9700272479564033,
+        "f1": 0.9847856154910097
+      },
+      "green": {
+        "count": 675,
+        "recall": 1.0,
+        "precision": 1.0,
+        "f1": 1.0
+      },
+      "off": {
+        "count": 308,
+        "recall": 0.9642857142857143,
+        "precision": 0.9933110367892977,
+        "f1": 0.9785831960461285
+      }
+    },
+    "confusion": {
+      "red": {
+        "red": 405,
+        "yellow": 0,
+        "green": 0,
+        "off": 2
+      },
+      "yellow": {
+        "red": 0,
+        "yellow": 356,
+        "green": 0,
+        "off": 0
+      },
+      "green": {
+        "red": 0,
+        "yellow": 0,
+        "green": 675,
+        "off": 0
+      },
+      "off": {
+        "red": 0,
+        "yellow": 11,
+        "green": 0,
+        "off": 297
+      }
+    }
+  }
+}

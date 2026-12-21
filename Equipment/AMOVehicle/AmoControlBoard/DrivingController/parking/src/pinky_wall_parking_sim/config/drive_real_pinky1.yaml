@@ -1,0 +1,15 @@
+# src/pinky_wall_parking_sim/config/drive_real_pinky1.yaml - 시뮬 속도 명령에 넣을 실물 핑키 1호기 반응 지연 (drive_lag_node)
+# 근거: 실측 = 2026-12-03 녹화 3 개 (park5_fwd, park8_rev, park_align2) 의 PC 쪽 /cmd_vel 대 /odom 속도.
+#   고정 지연 + 1 차 지연을 맞춘 값: 직진 0.03~0.07 s + 0.08~0.09 s, 회전 0.06~0.07 s + 0.07~0.12 s (맞춤 뒤 오차 직진 1.3~2.0 mm/s)
+#   PC 에서 본 값이라 무선 전송, 핑키 안 처리, odom 보고 시간이 모두 들어 있음 (나누어 재지 못함)
+#   실측 대표값 = 0.05 s + 0.09 s. 아래 delay / tau 는 실측에서 시뮬 자체 지연을 뺀 값 (합계가 실측과 같도록):
+#   시뮬 자체 (/cmd_vel -> odom 속도, drive_model ideal) = 직진 약 0.03 s + 0.03 s. 실측값을 그대로 넣으면 합계 0.065 s + 0.11 s
+#   delay 0.03 / tau 0.07 로 다시 잰 값 (2026-12-03 WSL 녹화, 노드 명령 대 odom 속도, 직진): 0.045~0.055 s + 0.08~0.09 s
+#   회전은 따로 맞추지 않음 (시뮬 자체 회전 반응이 직진보다 느려 보임, 미확인)
+#   전제: 브리지가 /cmd_vel 을 대기열 1 로 받음 (pinky_pro 6aeb8c8). 대기열 10 이면 100 Hz 명령이 쌓여 0.1 s 더 늦음
+drive_lag:
+  ros__parameters:
+    delay: 0.03                                           # 고정 지연 (s) = 실측 0.05 - 시뮬 자체
+    tau: 0.07                                             # 1 차 지연 시간 상수 (s) = 실측 0.09 - 시뮬 자체
+    timeout: 0.3                                          # 실물 cmd_vel_watchdog timeout_sec 와 같음 (s)
+    rate: 100.0                                           # 시뮬로 보내는 주기 (Hz, 브리지와 같음)

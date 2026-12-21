@@ -1,0 +1,12 @@
+{
+  "thresholds": {
+    "vehicle_signal": [
+      195,
+      20
+    ],
+    "pedestrian_signal": [
+      105,
+      20
+    ]
+  }
+}

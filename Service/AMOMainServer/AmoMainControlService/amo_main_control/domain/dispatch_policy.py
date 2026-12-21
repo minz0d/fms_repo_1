@@ -6,6 +6,14 @@ Source: FMS 동작 명세, "배차 규칙".
    state IDLE or TO_DEPOT (reassign while returning), enough battery.
 3. Pick the earliest pickup ETA; on a tie, more battery.
 
+Lookahead (proposed, on top of the rule): a vehicle still on a ride that ends
+soon competes with the time it has left added to its pickup ETA
+(`busy_for_s`). If it would reach the pickup earlier than any free vehicle by
+`reserve_margin_s`, the request waits for it (`Decision.reserved_vehicle_id`)
+instead of sending a farther free vehicle; the real assignment happens when
+the vehicle is free, through the same rule. A free vehicle that is about as
+fast still wins, so a ride never waits on a job that may overrun.
+
 Energy: on the Pinky Pro the constant load (Pi 5, LiDAR, camera, Wi-Fi) is most
 of the power, so energy for a job is about drain rate x time (finding from
 pinky-security-patrol energy_planner.py). The drain rate is not calibrated yet.
@@ -41,6 +49,9 @@ class Candidate:
     has_open_dispatch: bool
     battery_percent: float | None
     pickup_eta_s: float | None  # None: no route from the vehicle to the pickup.
+    # Lookahead: seconds until the vehicle's current ride ends (None: free now,
+    # or busy too long to count). pickup_eta_s then includes this time.
+    busy_for_s: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +59,8 @@ class Decision:
     vehicle_id: int | None
     pickup_eta_s: float | None = None
     wait_reason: WaitReason | None = None
+    # No vehicle now, but this busy one will be the fastest: wait for it.
+    reserved_vehicle_id: int | None = None
     # Why each other vehicle was not chosen, for the dispatch event log (SR-035).
     rejected: dict[int, str] = field(default_factory=dict)
 
@@ -62,9 +75,9 @@ def reject_reason(
         return 'NOT_CONNECTED', False
     if c.paused:
         return 'PAUSED', False
-    if c.has_open_dispatch:
+    if c.has_open_dispatch and c.busy_for_s is None:
         return 'BUSY', False
-    if c.state not in DISPATCHABLE_STATES:
+    if not c.has_open_dispatch and c.state not in DISPATCHABLE_STATES:
         return f'STATE_{c.state}', False
     if c.pickup_eta_s is None:
         return 'NO_ROUTE', False
@@ -76,11 +89,35 @@ def reject_reason(
     return None, False
 
 
+def unavailable_reason(c: Candidate, rule: EnergyRule) -> str | None:
+    """Why a vehicle cannot take a new ride now, for the FMS screen.
+
+    None if it could, or if it is serving a ride already (busy is not a fault).
+    Unlike `reject_reason` this needs no ride: only the minimum battery counts.
+    """
+    if not c.dispatch_enabled:
+        return 'DISPATCH_DISABLED'
+    if not c.connected:
+        return 'NOT_CONNECTED'
+    if c.paused:
+        return 'PAUSED'
+    if c.has_open_dispatch:
+        return None
+    if c.state not in DISPATCHABLE_STATES:
+        return f'STATE_{c.state}'
+    if c.battery_percent is None:
+        return 'BATTERY_UNKNOWN'
+    if c.battery_percent < rule.min_percent:
+        return 'BATTERY_LOW'
+    return None
+
+
 def pick(
     candidates: Iterable[Candidate],
     trip_s: float,
     return_s: float,
     rule: EnergyRule | None = None,
+    reserve_margin_s: float = 10.0,
 ) -> Decision:
     """Choose a vehicle. trip_s: pickup -> destination, return_s: dest -> depot."""
     rule = rule or EnergyRule()
@@ -101,7 +138,29 @@ def pick(
             else WaitReason.NO_AVAILABLE_VEHICLE
         )
         return Decision(None, wait_reason=wait, rejected=rejected)
-    best = min(eligible, key=lambda c: (c.pickup_eta_s, -(c.battery_percent or 0.0)))
+
+    def order(c: Candidate) -> tuple[float, float]:
+        return (c.pickup_eta_s or 0.0, -(c.battery_percent or 0.0))
+
+    free = [c for c in eligible if c.busy_for_s is None]
+    busy = [c for c in eligible if c.busy_for_s is not None]
+    best = min(free, key=order) if free else None
+    soon = min(busy, key=order) if busy else None
+    if soon is not None and (
+        best is None or (soon.pickup_eta_s or 0.0) + reserve_margin_s < order(best)[0]
+    ):
+        for c in eligible:
+            if c is not soon:
+                rejected[c.vehicle_id] = f'LATER_ETA {c.pickup_eta_s:.0f} s'
+        rejected[soon.vehicle_id] = f'BUSY_FOR {soon.busy_for_s:.0f} s'
+        return Decision(
+            None,
+            soon.pickup_eta_s,
+            wait_reason=WaitReason.NO_AVAILABLE_VEHICLE,
+            reserved_vehicle_id=soon.vehicle_id,
+            rejected=rejected,
+        )
+    assert best is not None
     for c in eligible:
         if c is not best:
             rejected[c.vehicle_id] = f'LATER_ETA {c.pickup_eta_s:.0f} s'

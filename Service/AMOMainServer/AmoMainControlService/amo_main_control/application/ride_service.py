@@ -51,6 +51,9 @@ class RideService:
             raise InvalidRide('idempotencyKey, pickup and destination are required')
         if pickup == destination:
             raise InvalidRide('pickup and destination must differ')
+        stands = self.ctx.routes.places_of('stand')
+        if pickup in stands or destination in stands:
+            raise InvalidRide('a waiting stand is not a ride stop')
         if self.ctx.routes.between(pickup, destination) is None:
             raise InvalidRide(f'no route from {pickup} to {destination}')
         with self.ctx.store.transaction() as store:

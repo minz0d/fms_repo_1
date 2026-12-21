@@ -2,8 +2,8 @@
 
 The container has no volume and listens on a random loopback port, so these
 tests can never reach an existing (classroom) database. The schema is the Amo DB
-component's migrations; until they are imported there, they are read from the
-commit named in docs/plan.md. Migrations are never edited here.
+component's migrations (V1-V26, without `demo/`). Migrations are never edited
+here.
 """
 
 from __future__ import annotations
@@ -19,10 +19,6 @@ import psycopg
 IMAGE = 'postgres:17-alpine'  # PostgreSQL 17, as in the team's benchmark.
 SERVICE = Path(__file__).resolve().parents[1]
 MIGRATIONS = SERVICE.parent / 'AmoDB' / 'migrations'
-SOURCE = ('f73221a', 'Server/AMOMainServer/AmoDB/migrations')
-
-# Asked of the Amo DB owner (docs/plan.md, Stage 4); not in V1-V25.
-REQUESTED = 'ALTER TABLE vehicle_commands ADD COLUMN IF NOT EXISTS params jsonb'
 
 SEED = """
 INSERT INTO map_versions VALUES (1, 'v0.2', 'schematic_v02', 'test', 'test', now());
@@ -48,14 +44,8 @@ def migrations() -> list[str]:
     def version(name: str) -> int:
         return int(re.match(r'V(\d+)__', name).group(1))
 
-    if MIGRATIONS.is_dir():
-        files = sorted(MIGRATIONS.glob('V*.sql'), key=lambda p: version(p.name))
-        return [p.read_text() for p in files]
-    commit, folder = SOURCE
-    tree = ('git', 'ls-tree', '--full-tree', '--name-only', f'{commit}:{folder}')
-    listed = _run(*tree, cwd=SERVICE)
-    names = sorted((n for n in listed.split() if n.startswith('V')), key=version)
-    return [_run('git', 'show', f'{commit}:{folder}/{n}', cwd=SERVICE) for n in names]
+    files = sorted(MIGRATIONS.glob('V*.sql'), key=lambda p: version(p.name))
+    return [p.read_text() for p in files]
 
 
 class PgServer:
@@ -95,7 +85,6 @@ class PgServer:
             with psycopg.connect(self.dsn('amo_template')) as conn:
                 conn.execute(sql)
         with psycopg.connect(self.dsn('amo_template')) as conn:
-            conn.execute(REQUESTED)
             conn.execute(SEED)
 
     def admin(self, sql: str) -> None:

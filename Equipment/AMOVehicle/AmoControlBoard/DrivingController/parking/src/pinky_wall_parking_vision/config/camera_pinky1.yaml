@@ -1,0 +1,43 @@
+# 핑키 1호기 앞 카메라 보정 (내부 값 2026-11-30, 외부 값 2026-12-09)
+# 내부 값: ROS camera_calibration (체커보드 8 x 6, 30 mm, 34 장, 압축 영상), 확인 lin 0.24~0.39 px
+# 외부 값: 기준 = 로봇이 선 바닥 윗면. tilt_deg 아래로 +, roll_deg 카메라 오른쪽 위로 +, cam_z m
+#   cam_z, roll_deg = 바닥 판 체커보드 solvePnP (tools/check/cam_extrinsic.py), 로봇과 같은 판 위 세 번의 평균
+#     (63.5 / 64.0 / 63.2 mm, -1.75 / -1.62 / -1.84). 높이는 자로 잰 옆 거리와 맞음 (두 판)
+#   tilt_deg = 흰 선까지 거리를 자로 잰 값과 맞는 값 (메인 PC 판, 젯슨 판 모두 10.3)
+#     체커보드 기울기 (10.49 ~ 10.69) 는 자와 안 맞아 쓰지 않음 (이유 미확인)
+#   이전 값 (2026-11-30 체커보드): tilt 9.7, roll -2.3, cam_z 0.0598 = 옆 거리를 5~6 mm 짧게 쟀음
+#   카메라 앞뒤 x, 좌우 y 는 자로 확인 (35 mm, 0), 좌우 방향 yaw 는 재지 않음 (URDF 값 사용)
+# depth_error (2026-12-09): 앞 거리별 가로 선 위치 오차 [앞 거리 m, 오차 퍼짐 m]. tools/check/cam_depth_error.py 로
+#   젯슨 판 탐색 주행 녹화 3 개 (AC_B_f_cam_1, AB_C_f_fit_1, AB_C_f_std_1, 가로 선 끝점 1258 개) 에서 잰 값.
+#   탐색은 이 표에서 오차 <= confirm_tol (5 mm) 인 거리 (0.355 m) 안에서 본 나눔 선으로만 칸 앞뒤 경계를 정함
+image_width: 640
+image_height: 480
+camera_name: pinky1
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [574.89913,   0.     , 325.60429,
+           0.     , 573.94904, 255.67876,
+           0.     ,   0.     ,   1.     ]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.087081, -0.246096, 0.005906, 0.002503, 0.000000]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1., 0., 0.,
+         0., 1., 0.,
+         0., 0., 1.]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [576.15662,   0.     , 326.72519,   0.     ,
+           0.     , 577.09418, 257.11161,   0.     ,
+           0.     ,   0.     ,   1.     ,   0.     ]
+tilt_deg: 10.3
+roll_deg: -1.74
+cam_z: 0.0636
+depth_error: [[0.255, 0.0041], [0.285, 0.0028], [0.315, 0.0024], [0.345, 0.0034], [0.375, 0.0083], [0.405, 0.0110],
+              [0.435, 0.0125], [0.465, 0.0184]]

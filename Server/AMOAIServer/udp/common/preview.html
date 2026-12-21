@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pinky 카메라와 전송 결과</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; color: #e8edf4; background: #10141b; font: 16px system-ui, sans-serif; }
+    main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; max-width: 1400px; margin: auto; }
+    section { min-width: 0; background: #191f29; border: 1px solid #364051; border-radius: 12px; overflow: hidden; }
+    header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; padding: 15px 18px; border-bottom: 1px solid #364051; }
+    h1, h2 { margin: 0 auto 0 0; font-size: 17px; }
+    a { color: #a7ceff; font-size: 14px; }
+    a:hover, a:focus-visible { color: #e8f3ff; }
+    canvas { display: block; width: 100%; background: #0d1117; }
+    p { margin: 0; padding: 12px 18px; color: #b5c2d3; font-size: 14px; }
+    pre { margin: 0; padding: 16px 18px; min-height: 180px; max-height: 68vh; overflow: auto; border-top: 1px solid #364051; font: 13px/1.5 ui-monospace, monospace; }
+    @media (max-width: 850px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <header><h1>Pinky 표지판 검출</h1><a href="/preview.mjpg">원본 영상</a></header>
+      <canvas id="camera" width="640" height="480" aria-label="Pinky 전방 카메라 영상과 표지판 검출 박스"></canvas>
+    </section>
+    <section>
+      <header><h2>최근 전송 JSON</h2><a href="/results/latest.json" download>JSON 저장</a></header>
+      <p id="status" role="status">주행 노트북의 수신 확인 대기 중</p>
+      <pre id="result" tabindex="0" aria-label="최근 수신 확인된 판정 JSON"></pre>
+    </section>
+  </main>
+  <script>
+    const status = document.querySelector("#status");
+    const result = document.querySelector("#result");
+    const camera = document.querySelector("#camera");
+    const drawing = camera.getContext("2d");
+    const signColors = {30: "#ff444f", 50: "#00f344"};
+    let displayedFrame = null;
+
+    async function drawFrame(jpeg, signs) {
+      const image = new Image();
+      image.src = "data:image/jpeg;base64," + jpeg;
+      await image.decode();
+      camera.width = image.naturalWidth;
+      camera.height = image.naturalHeight;
+      drawing.drawImage(image, 0, 0);
+      drawing.lineWidth = 3;
+      drawing.font = "16px system-ui, sans-serif";
+      drawing.textBaseline = "top";
+      for (const sign of signs) {
+        const [left, top, right, bottom] = sign.box;
+        const color = signColors[sign.limit_kmh];
+        const label = "Speed Limit " + sign.limit_kmh + " " + sign.confidence.toFixed(2);
+        const labelWidth = drawing.measureText(label).width + 12;
+        const labelLeft = Math.min(left, camera.width - labelWidth);
+        const labelTop = Math.max(0, top - 23);
+        drawing.strokeStyle = color;
+        drawing.strokeRect(left, top, right - left, bottom - top);
+        drawing.fillStyle = "#111820";
+        drawing.fillRect(labelLeft, labelTop, labelWidth, 23);
+        drawing.fillStyle = color;
+        drawing.fillText(label, labelLeft + 6, labelTop + 3);
+      }
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch("/preview/signs.json", {cache: "no-store"});
+        if (response.ok) {
+          const payload = await response.json();
+          if (displayedFrame !== payload.frame_id) {
+            await drawFrame(payload.jpeg, payload.speed_signs);
+            result.textContent = payload.result_json;
+            displayedFrame = payload.frame_id;
+          }
+          status.textContent = "영상과 바운딩 박스는 제어 PC가 받은 JSON과 같은 프레임이에요.";
+        } else if (response.status === 404) {
+          status.textContent = "주행 노트북의 수신 확인 대기 중";
+          result.textContent = "";
+        } else {
+          status.textContent = "결과 조회 오류 (HTTP " + response.status + ")";
+        }
+      } catch {
+        status.textContent = "미리보기 서버 연결 대기 중";
+      } finally {
+        setTimeout(refresh, 350);
+      }
+    }
+    refresh();
+  </script>
+</body>
+</html>

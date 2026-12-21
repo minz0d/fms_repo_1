@@ -1,0 +1,123 @@
+{
+  "regions": {
+    "nose_tip": [
+      1
+    ],
+    "nose_apex_patch": [
+      1,
+      4,
+      19
+    ],
+    "nose_root": [
+      168,
+      6
+    ],
+    "nose_bridge_upper": [
+      6,
+      197
+    ],
+    "nose_bridge_middle": [
+      195,
+      5
+    ],
+    "nose_base": [
+      2,
+      94
+    ],
+    "nose_wing_L": [
+      278,
+      279,
+      294,
+      327
+    ],
+    "nose_wing_R": [
+      48,
+      49,
+      64,
+      98
+    ],
+    "brow_L": [
+      293,
+      334,
+      296,
+      336
+    ],
+    "brow_R": [
+      63,
+      105,
+      66,
+      107
+    ],
+    "cheek_L": [
+      280,
+      330,
+      346,
+      352,
+      425
+    ],
+    "cheek_R": [
+      50,
+      101,
+      117,
+      123,
+      205
+    ],
+    "jaw_L": [
+      288,
+      397,
+      365,
+      379,
+      378,
+      400
+    ],
+    "jaw_R": [
+      58,
+      172,
+      136,
+      150,
+      149,
+      176
+    ],
+    "chin_tip": [
+      152
+    ],
+    "chin_area": [
+      148,
+      152,
+      377,
+      199,
+      200
+    ],
+    "forehead": [
+      9,
+      151
+    ],
+    "eye_L": [
+      263,
+      362,
+      386,
+      374
+    ],
+    "eye_R": [
+      33,
+      133,
+      159,
+      145
+    ]
+  },
+  "nose_profile": [
+    168,
+    6,
+    197,
+    195,
+    5,
+    4,
+    1,
+    19,
+    94,
+    2
+  ],
+  "measurement_point_count": 63,
+  "definition": "delta_h_mm = dot(P_nose_tip - P_region, face_outward_normal)",
+  "basis": "surface landmark proxies, not bone measurements"
+}
