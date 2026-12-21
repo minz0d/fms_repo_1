@@ -31,13 +31,18 @@ from amo_main_control.adapters.db.store import PgStore
 from amo_main_control.adapters.http.staff_routes import StaffApi
 from amo_main_control.adapters.mock.accounts import MemoryAccounts
 from amo_main_control.adapters.mock.mock_vehicle import MockVehicleLink
+from amo_main_control.adapters.mock.signals import MockSignalController
 from amo_main_control.adapters.mock.simulator import (
     GRAPH,
+    HEADS,
     SIM_PLACES,
     SimSettings,
     Simulator,
 )
 from amo_main_control.adapters.mock.trips import LaneRoutes
+from amo_main_control.adapters.ros.signal_boards import SignalBoards
+from amo_main_control.adapters.ros.signal_feed import SignalFeed
+from amo_main_control.adapters.ros.traffic_feed import TrafficFeed
 from amo_main_control.application.auth import AuthService
 from amo_main_control.application.context import FmsSettings
 from amo_main_control.application.fms import Fms
@@ -94,12 +99,17 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
         accounts, operations = _memory_accounts(settings), None
     auth = AuthService(accounts, secret, settings.session_ttl_s)
     if ros:
-        fms = _ros(settings, stack)
+        fms, feed, traffic = _ros(settings, stack)
+        workers = [Ticker(fms).run, traffic.run]
+        signals = None
+        if feed is not None:
+            workers.append(feed.run)
+            signals = feed.controller.snapshot
         if operations is None:
-            operations = MemoryOperations(fms.store)
+            operations = MemoryOperations(fms.store, signals=signals)
         return Runtime(
             StaffApi(auth, operations, fms.operator, fms.rides, fms.perception),
-            workers=(Ticker(fms).run,),
+            workers=tuple(workers),
         )
     if not settings.simulation:
         return Runtime(StaffApi(auth, operations))
@@ -108,6 +118,30 @@ def build(settings: Settings, stack: ExitStack) -> Runtime:
         operations = MemoryOperations(fms.store, signals=simulator.signals.snapshot)
     staff = StaffApi(auth, operations, fms.operator, fms.rides, fms.perception)
     return Runtime(staff, simulator)
+
+
+def avoided_lanes(settings: Settings) -> frozenset[str]:
+    """Lanes routes keep off: the road groups in AMO_AVOID_ROADS (e.g. junction,link)
+    and the single lanes in AMO_AVOID_LANES (e.g. x_n_e,x_w_n)."""
+    roads = {lane.road for lane in GRAPH.lanes.values()}
+    unknown = sorted(set(settings.avoid_roads) - roads)
+    if unknown:
+        raise ConfigError(
+            f'AMO_AVOID_ROADS: unknown road groups {unknown}; the map has {sorted(roads)}'
+        )
+    unknown = sorted(set(settings.avoid_lanes) - set(GRAPH.lanes))
+    if unknown:
+        raise ConfigError(f'AMO_AVOID_LANES: unknown lanes {unknown}')
+    lanes = frozenset(
+        key for key, lane in GRAPH.lanes.items() if lane.road in settings.avoid_roads
+    ) | frozenset(settings.avoid_lanes)
+    if lanes:
+        _log.info(
+            'Routes avoid %s (%d lanes)',
+            ','.join((*settings.avoid_roads, *settings.avoid_lanes)),
+            len(lanes),
+        )
+    return lanes
 
 
 def _memory_accounts(settings: Settings) -> MemoryAccounts:
@@ -128,7 +162,7 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
         stack.callback(store.close)
     link = MockVehicleLink(SIM_PLACES)
     sim_settings = SimSettings(ride_every_s=settings.sim_ride_every_s)
-    routes = LaneRoutes(GRAPH, speed_mps=sim_settings.speed_mps)
+    routes = LaneRoutes(GRAPH, sim_settings.speed_mps, avoided_lanes(settings))
     fms = Fms(
         link,
         routes,
@@ -144,7 +178,9 @@ def _simulation(settings: Settings, stack: ExitStack) -> tuple[Fms, Simulator]:
     return fms, simulator
 
 
-def _ros(settings: Settings, stack: ExitStack) -> Fms:
+def _ros(
+    settings: Settings, stack: ExitStack
+) -> tuple[Fms, SignalFeed | None, TrafficFeed]:
     """Main Control with the ROS 2 vehicle link; needs ROS 2 and amo_msgs."""
     try:
         from amo_main_control.adapters.ros.rclpy_bus import RclpyBus
@@ -167,7 +203,7 @@ def _ros(settings: Settings, stack: ExitStack) -> Fms:
         buses.append(bus)
     link = RosVehicleLink(buses)
     stack.callback(link.close)
-    routes = LaneRoutes(GRAPH, speed_mps=SimSettings().speed_mps)
+    routes = LaneRoutes(GRAPH, SimSettings().speed_mps, avoided_lanes(settings))
     fms = Fms(
         link,
         routes,
@@ -189,4 +225,19 @@ def _ros(settings: Settings, stack: ExitStack) -> Fms:
         ','.join(map(str, settings.ros_domains)),
         ','.join(settings.vehicle_nos),
     )
-    return fms
+    feed = None
+    if settings.signal_master:
+        controller = MockSignalController(HEADS)
+        boards = None
+        if settings.signal_boards_domain is not None:
+            board_bus = RclpyBus(settings.signal_boards_domain, 'amo_signal_boards')
+            stack.callback(board_bus.close)
+            boards = SignalBoards(board_bus, controller)
+            _log.info(
+                'Signal boards: ESP32 lights follow the plan in domain %d',
+                settings.signal_boards_domain,
+            )
+        feed = SignalFeed(buses, controller, lambda: datetime.now(UTC), boards=boards)
+        _log.info('Signal master on: phases to /amode/signals_fms in every domain')
+    _log.info('Traffic feed on: other vehicles to /amode/traffic in every domain')
+    return fms, feed, TrafficFeed(link, buses)

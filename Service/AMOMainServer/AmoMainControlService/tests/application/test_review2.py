@@ -158,3 +158,26 @@ def test_short_drop_keeps_a_vehicle_waiting_at_the_pickup(world):
     clock.advance(11)
     fms.links.check_links()
     assert fms.store.open_dispatch_of_request(request.id).vehicle_id == car1.vehicle_id
+
+
+def test_an_idle_vehicle_away_from_home_waits_after_approval(world):
+    """Track test 2026-12-17: approval sent an IDLE car home (no IDLE -> TO_DEPOT
+    in the spec), its report was refused and the next pickup was held."""
+    fms, link, clock, car1, car2 = world
+    vehicle = fms.store.vehicles[car1.vehicle_id]
+    vehicle.needs_home = vehicle.awaiting_restart = True
+    fms.links.approve_restart(car1.vehicle_id)
+    link.pump()
+    assert link.cars[car1.vehicle_id].state is VehicleState.IDLE
+    assert not vehicle.needs_home and not vehicle.awaiting_restart
+    link.cars[car2.vehicle_id].drive = None  # Only car1 can serve.
+    fms.store.vehicles[car2.vehicle_id].awaiting_restart = True
+    request = fms.rides.request_ride(1, 'k1', 'S1', 'S2')
+    assert fms.store.open_dispatch_of_request(request.id).vehicle_id == car1.vehicle_id
+    link.pump()
+    clock.advance(6)
+    link.publish_status()
+    link.arrive(car1.vehicle_id)
+    link.pump()
+    assert vehicle.state is VehicleState.WAIT_BOARDING
+    assert not vehicle.awaiting_restart
