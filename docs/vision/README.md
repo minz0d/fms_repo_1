@@ -1,24 +1,118 @@
-# Pinky Pro 비전과 신호등 제어 길잡이
+# 비전과 신호등 제어 (Vision)
 
-교차로에서 **신호등을 켜는 장치**, **카메라로 신호를 읽는 프로그램**, **차량의 움직임을 결정하는 제어기**는 서로 다른 일을 합니다. 예를 들어 A 보드가 녹색을 회신해도 카메라에서는 빛 반사로 색을 읽지 못할 수 있습니다. 장치 시험은 보드 회신을, 인식 시험은 같은 프레임의 카메라 판정과 유효성을 확인하세요.
+핑키 프로(Pinky Pro)의 **전방 카메라로 찍은 사진 한 장**에서 차로, 교차로 신호, 제한속도와 앞차를 읽어 주행 노트북에 전달합니다. 조향과 속도는 주행 모듈이 결정합니다.
 
-## 처음이라면 여기서 시작하세요
+- **Vision 1**은 좌우 차선과 차로 중심선을 찾고, 정지선까지 몇 m 남았는지 계산합니다.
+- **Vision 2**는 신호등에서 켜진 색과 제한속도 표지판의 숫자(30·50 km/h)를 읽습니다.
+- **Vision 3**은 여러 차량 중 앞차를 골라 후미등 상태와 내 차 앞범퍼에서 앞차까지의 간격을 구합니다.
+- **ESP32 교차로 신호등 제어**, **차량 후미등 표시와 의도 판독**, **두 카메라로 탑승자 확인**은 각각 따로 실행합니다.
 
-| 확인하려는 것 | 입력 → 결과 | 코드와 설명 |
-| --- | --- | --- |
-| 교차로 신호등을 어떻게 켜나? | 웹 버튼 또는 시간표 → A·B·C ESP32의 색상 명령과 보드별 회신 | [SignalTimeline · PR #28](https://github.com/sesac-robotics/fms_repo_1/blob/dc3ccd072c7a840d8365836d640bc8b95da8c08f/Equipment/SignalKit/SignalController/SignalTimeline/README.md) |
-| 차선과 정지선은 어디인가? | 전방 영상과 카메라 보정값 → 좌우 경계·중심선 좌표와 정지선까지의 거리(m) | [Vision 1 · 차선과 정지선](../../Server/AMOAIServer/Vision/driving_perception/README.md) |
-| 어떤 신호가 켜져 있나? | 영상에서 신호등 위치 검출 → 종류와 점등 색상, 판독이 어려우면 `unknown` | [Vision 2 · 신호등](../../Server/AMOAIServer/Vision/traffic/inference.py) |
-| 제한속도 표지판에 어떤 숫자가 있나? | 같은 영상의 표지판 → 30 또는 50과 검출 위치. 단위는 km/h | [Vision 2 · 표지판](../../Server/AMOAIServer/Vision/traffic/inference.py) |
-| 앞차가 있고 얼마나 떨어져 있나? | 차량 후보와 카메라 보정값 → 선택한 앞차, 후미등 관측, 앞범퍼 기준 간격(cm) | [Vision 3 · 앞차와 거리](../../Server/AMOAIServer/Vision/vehicle/README.md) |
-| 내 차의 동작을 어떻게 표시하고 앞차의 의도는 어떻게 읽나? | 속도·회전·제동 → LED 패턴. 같은 차량의 연속 관측 → 여섯 가지 의도와 판정 유효성 | [표시와 판독 규약 · PR #25](https://github.com/sesac-robotics/fms_repo_1/blob/ebb4c990c789ab2695c62cc625ed1571a06ba46b/interfaces/vehicle_lights/README.md) |
-| 등록한 사람이 카메라 앞에 있는지 어떻게 시험하나? | 두 카메라의 얼굴 영상 → 등록 특징 일치, 입체 구조, 고개 회전, 종합 판정 | [두 카메라 실험 · PR #34](https://github.com/sesac-robotics/fms_repo_1/blob/8035e0e38f3ad7879b38373305fce1ea0a81de85/experiments/doublecam_face_recognize/README.md) |
+처음이라면 아래 사진을 보고 [저장한 결과 읽기](#저장한-결과-읽기)부터 해 보세요. Python 3만 있으면 됩니다.
 
-차량·차선·신호등·제한속도 인식은 팀의 [통합 PR #33](https://github.com/sesac-robotics/fms_repo_1/pull/33)에서 `dev`에 들어왔습니다. [#25](https://github.com/sesac-robotics/fms_repo_1/pull/25), [#28](https://github.com/sesac-robotics/fms_repo_1/pull/28), [#34](https://github.com/sesac-robotics/fms_repo_1/pull/34)는 독립적으로 검토할 수 있도록 위 표에서 해당 커밋의 안내서로 연결했습니다. 개인 지도 화살표 모델은 적용을 보류했습니다.
+![전방 카메라로 본 빨간 후미등과 앞차](https://raw.githubusercontent.com/sesac-robotics/fms_repo_1/4da1a4b49b82a9b8e3010354f42fa5ff998d08f9/experiments/pinky_light_project/dataset/images/test/frame_00003766.jpg)
 
-## 차를 움직이지 않고 첫 결과 읽기
+`frame_00003766.jpg` · Vision 3이 추정한 간격은 **77.0 cm**, 후미등은 **적색**입니다. 이 한 장만으로는 앞차가 제동 중인지 비상등을 깜빡이는 중인지 알 수 없습니다.
 
-저장소 루트에서 Python 3로 아래 코드를 실행하면 팀이 저장한 수신 기록 중 앞차 간격과 후미등이 모두 유효한 첫 사례를 볼 수 있습니다. 카메라나 모델 설치가 필요 없습니다.
+## 결과 요약
+
+[통합 시험](../../README.vision.md)에서는 노트북 한 대에서 녹화 영상 48장과 빈 화면 1장을 전송했습니다. [수신 기록 49건](../../experiments/ai_interface/udp/verification/server-layout-http.jsonl)에서 확인한 값입니다.
+
+| 구분 | 결과 |
+|---|---|
+| 주행 수신기까지 전달 | **49 / 49** 프레임에서 HTTP 204와 수신 본문 확인 |
+| 앞차 선택과 간격 추정 | 녹화 영상 **30 / 48**장 |
+| 유효한 후미등 판정 | 녹화 영상 **16 / 48**장 (적색 3, 왼쪽 황색 4, 오른쪽 황색 9) |
+| 유효한 차로 중심선 | **0 / 49**. 재생용 차량 ID에 보정값이 없어 모두 `CALIBRATION_REQUIRED` |
+
+위 표는 각 단계에서 결과가 나온 횟수를 보여 줍니다. 별도 [신호등 시험](../../experiments/perception/traffic_lights/README.md)에서 OpenCV의 점등 색상 정확도는 **99.01%**였습니다. 이미 신호등 부분만 잘라 낸 2,730장을 사용해 전체 화면에서 신호등을 찾는 단계는 평가에서 빠졌습니다.
+
+## 전방 카메라 (640×480)
+
+아래 두 장은 같은 촬영에서 나온 서로 다른 프레임입니다. 좌우는 **앞차 기준**이며 간격은 추정값입니다.
+
+| 4270번 · 왼쪽 황색 | 4279번 · 오른쪽 황색 |
+|---|---|
+| ![왼쪽 황색 판정 프레임](https://raw.githubusercontent.com/sesac-robotics/fms_repo_1/4da1a4b49b82a9b8e3010354f42fa5ff998d08f9/experiments/pinky_light_project/dataset/images/test/frame_00004270.jpg) | ![오른쪽 황색 판정 프레임](https://raw.githubusercontent.com/sesac-robotics/fms_repo_1/4da1a4b49b82a9b8e3010354f42fa5ff998d08f9/experiments/pinky_light_project/dataset/images/test/frame_00004279.jpg) |
+| `LEFT_YELLOW` · 82.29 cm | `RIGHT_YELLOW` · 81.73 cm |
+
+맨 위 3766번 사진에서는 Vision 2가 `vehicle_signal / yellow`로 잡은 영역 안에 Vision 3의 빨간 후미등 박스가 들어갑니다. **후미등을 교차로 신호등으로 잘못 읽었을 수 있습니다.** 두 결과가 겹치면 원본의 위치와 검출 박스를 함께 확인하세요.
+
+## 구조
+
+```text
+Server/AMOAIServer/
+  udp/
+    pinky/                   전방 카메라 JPEG 송신
+    server/                  영상 수신, 세 서비스 호출, 결과 취합과 전송
+    drive_receiver.py        주행 노트북의 HTTP 수신 예제
+    run-link.sh              장비별 실행 스크립트
+  Vision/
+    driving_perception/      Vision 1 · V4 차선, OpenCV 정지선, 차량별 보정
+    traffic/                 Vision 2 · 신호등과 제한속도 표지판
+    vehicle/                 Vision 3 · 앞차, 후미등, 간격 추정
+docker/vision-driving.compose.yaml    AI 노트북의 컨테이너 구성
+experiments/ai_interface/udp/        수신 기록과 자동 시험
+```
+
+```mermaid
+flowchart LR
+  P["Pinky Pro"] -->|UDP 5002| I["AI Interface"]
+  subgraph AI["AI 노트북"]
+    I <-->|18121| L["Vision 1<br/>차선 · 정지선"]
+    I <-->|18122| S["Vision 2<br/>신호등 · 표지판"]
+    I <-->|18123| V["Vision 3<br/>앞차 · 후미등"]
+  end
+  I -->|HTTP 8080| D["주행 노트북"]
+```
+
+## 동작 순서 (카메라 한 프레임)
+
+```mermaid
+sequenceDiagram
+  participant P as Pinky
+  participant I as AI Interface
+  participant V as Vision 1 · 2 · 3
+  participant D as 주행 수신기
+  P->>I: JPEG
+  I->>V: POST /infer (같은 사진을 병렬로 전송)
+  V-->>I: 서비스별 결과
+  I->>I: robot_id와 frame_id로 결과 취합
+  I->>D: POST /vision/results
+  D-->>I: HTTP 204
+```
+
+[주행 수신기](../../Server/AMOAIServer/udp/drive_receiver.py)의 `DriveServer.record()`는 차량별로 `captured_at_ns`가 더 최신인 결과만 출력합니다. HTTP 204는 수신 확인입니다. 각 값은 [HTTP 명세](../../Server/AMOAIServer/udp/driving-http-contract.md)에 따라 따로 확인합니다.
+
+| 항목 | JSON에서 확인할 값 |
+|---|---|
+| [차선·정지선](../../Server/AMOAIServer/Vision/driving_perception/README.md) | `results.lane.valid`가 참이면 `centerline.points_xy_m`를 읽습니다. 같은 차선 결과에서 `stop_line.status=detected`이면 `stop_line.distance_m`는 **로봇 좌표 원점**에서 정지선까지의 거리입니다. |
+| [신호등](../../Server/AMOAIServer/Vision/traffic/inference.py) | `results.traffic_lights[]`의 `type`과 `state`를 봅니다. `unknown`은 색상 판정 보류입니다. |
+| [제한속도](../../experiments/perception/speed_signs/README.md) | `results.speed_signs[].limit_kmh`는 표지판에 적힌 속도입니다. |
+| [앞차·후미등](../../Server/AMOAIServer/Vision/vehicle/README.md) | 최상위 `vehicle.status=detected`이면 앞차가 선택됐습니다. `taillight_valid`가 참이면 `taillight_state`를, `range_status=estimated`이면 `front_bumper_gap_cm`를 읽습니다. 거리가 `null`이면 미측정입니다. |
+
+신호등과 표지판의 빈 배열은 미검출입니다. 결과 항목 자체가 없으면 `errors`를 확인하세요.
+
+## 설치·빌드
+
+저장한 결과만 읽으려면 이 단계를 건너뜁니다. 실시간 시험은 두 노트북에 같은 버전의 저장소를 준비하고 Pinky까지 서로 통신할 수 있는 네트워크에서 진행합니다.
+
+- **AI 노트북**은 Linux amd64, Docker Engine, Compose 2.24.4 이상, SSH 클라이언트, `unzip`, `curl`을 준비합니다.
+- **주행 노트북**은 Python 3.12, **Pinky**는 Python 3, SSH 접속과 `rpicam-vid`가 필요합니다.
+
+두 노트북에서 각각 저장소 루트를 기준으로 실행합니다.
+
+```bash
+cd Server/AMOAIServer/udp
+cp -n .env.example .env
+```
+
+두 `.env`에 AI 노트북(`AMO_AI_IP`), 주행 노트북(`AMO_DRIVING_IP`), Pinky(`PINKY_IP`)의 실제 주소를 같은 값으로 적습니다. 차선 좌표가 필요하면 AI 노트북의 `../Vision/driving_perception/calibration/<robot_id>.yaml`에 해당 차량의 실측 보정값을 넣습니다. [모델 준비와 보정 안내](../../Server/AMOAIServer/udp/README.md)
+
+## 사용법
+
+### 저장한 결과 읽기
+
+저장소 루트에서 아래 코드를 실행하면 위 세 사진의 결과를 대조할 수 있습니다. 카메라와 모델은 사용하지 않습니다.
 
 ```bash
 python3 - <<'PY'
@@ -28,31 +122,65 @@ from pathlib import Path
 log = Path("experiments/ai_interface/udp/verification/server-layout-http.jsonl")
 for line in log.read_text().splitlines():
     row = json.loads(line)
+    if row["input"] not in {"frame_00003766.jpg", "frame_00004270.jpg", "frame_00004279.jpg"}:
+        continue
     report = row["received"]
     car = report["vehicle"]
     if car["range_status"] == "estimated" and car["taillight_valid"]:
-        print(row["input"], car["front_bumper_gap_cm"], car["taillight_state"])
+        print(row["input"], car["front_bumper_gap_cm"], "cm", car["taillight_state"])
+    if row["input"] == "frame_00003766.jpg":
         print(report["results"]["lane"]["failure_reason"])
-        break
+        print(report["results"]["traffic_lights"][0]["box"])
+        print([round(x) for x in car["taillight_bbox_xyxy"]])
 PY
 ```
 
-이 기록에서는 **77.0 cm, RED**가 나오고 차선은 **CALIBRATION_REQUIRED**로 표시됩니다. 앞차 후미등이 빨간색이라는 관측과 차선 보정이 필요하다는 결과가 한 화면에서 동시에 나올 수 있습니다. [49건의 원본 기록](../../experiments/ai_interface/udp/verification/server-layout-http.jsonl) 중 30건에 거리 추정값이 있고 16건에 후미등 유효 판정이 있습니다. 49건 모두 차선 보정이 필요했습니다. 이 숫자는 응답별로 어떤 값이 있었는지 보여 줍니다.
+```text
+frame_00003766.jpg 77.0 cm RED
+CALIBRATION_REQUIRED
+[263, 155, 310, 178]
+[269, 160, 306, 173]
+frame_00004270.jpg 82.29 cm LEFT_YELLOW
+frame_00004279.jpg 81.73 cm RIGHT_YELLOW
+```
 
-## 실시간 결과를 연결할 때
+두 좌표 목록은 차례로 신호등과 후미등 박스입니다. 각 박스는 왼쪽 위와 오른쪽 아래의 픽셀 좌표 `[x1, y1, x2, y2]`로 표시합니다.
 
-Pinky가 보낸 JPEG 한 장을 AI Interface가 세 서비스에 전달합니다. 세 결과는 같은 `robot_id`와 `frame_id`로 묶여 주행 PC의 `POST /vision/results`에 도착합니다. 여러 차량을 사용할 때는 차량별로 `captured_at_ns`가 최신인지 확인합니다. [설치와 실행 순서](../../README.vision.md) · [수신기](../../Server/AMOAIServer/udp/drive_receiver.py) · [HTTP 필드 명세](../../Server/AMOAIServer/udp/driving-http-contract.md)
+### 실물 핑키에서 30프레임 받기
 
-| 읽을 값 | 사용 조건 |
-| --- | --- |
-| `results.lane.centerline.points_xy_m` | `results.lane.valid`가 참일 때만 사용합니다. 정지선은 별도 `stop_line.status`가 `detected`여야 합니다. 정지선 거리의 기준점은 로봇 좌표 원점입니다. |
-| `results.traffic_lights[]`, `results.speed_signs[]` | 신호등은 `type`과 `state`, 표지판은 `limit_kmh`를 읽습니다. 빈 배열은 미검출입니다. 결과 키가 없으면 `errors`를 확인합니다. |
-| 최상위 `vehicle` | `status=detected`일 때 앞차가 선택됩니다. `range_status=estimated`일 때만 간격을 사용합니다. `null`은 미측정입니다. |
+설치 단계에서 열어 둔 `Server/AMOAIServer/udp`에서 아래 순서로 실행합니다. 주행 수신기는 켜 둡니다.
 
-## 실물 시험에서 구분할 것
+| 순서 | 장비 | 명령 | 확인할 내용 |
+|---|---|---|---|
+| 1 | 주행 노트북 | `bash run-link.sh drive` | TCP 8080 수신 대기 |
+| 2 | AI 노트북 | `bash run-link.sh ai` | 모델 준비, [컨테이너 4개](../../docker/vision-driving.compose.yaml) 빌드와 시작 |
+| 3 | AI 노트북 | `bash run-link.sh camera --frames 30` | Pinky가 영상을 보내고 주행 터미널에 JSON 출력 |
 
-- **교차로** — 기본 미리보기는 A → B → C 순으로 각 방향에 녹색 10초, 황색 3초, 전 방향 적색 2초를 배정해 45초마다 반복합니다. 보드까지 제어하려면 웹에서 실물 연동을 켭니다. 서버 전용 순환은 별도 모드이며 보드 회신을 기다리므로 실제 주기는 길어질 수 있습니다. [G-3 장치 시험](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/33423361)
-- **차량 후미등** — Vision 3은 한 프레임에서 읽은 색과 유효성을 제공합니다. 빨간색이 계속 켜지면 제동·정지, 꺼졌다 켜지면 비상 표시일 수 있습니다. 같은 차량을 시간 순서로 추적하고 `intention_valid`를 확인하세요. #25의 독립 판독기와 Vision 3이 인식 코드를 공유합니다. [차량·후미등 실험](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/21528578)
-- **승객 확인** — 등록 사진도 얼굴 특징이 일치할 수 있어 두 카메라로 코와 주변 부위의 깊이 차이와 고개 움직임을 함께 검사합니다. 기존 보정은 엄격한 기준을 통과하지 못했습니다. 실험의 PASS는 데모 조건 충족을 뜻하며 탑승 승인과 연결되지 않습니다. [라이브니스 보고서](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/18645011)
+AI 노트북의 [미리보기](http://127.0.0.1:18082/)에서 영상과 결과를 대조합니다. 수신이 없으면 별도 터미널의 같은 폴더에서 `bash run-link.sh logs ai-interface`로 로그를 확인합니다. 종료할 때 수신기는 `Ctrl+C`, AI 노트북은 `bash run-link.sh down`을 사용합니다.
 
-알고리즘이 바뀐 배경은 [차선 V4 보고서](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/7078191)와 [초기 신호등·표지판 시험](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/8290746)에서 확인할 수 있습니다. 현재 실행 방법과 응답 필드는 위의 저장소 안내와 HTTP 명세를 따르세요.
+### 신호등·후미등·탑승자 확인을 따로 시험하기
+
+아래 기능은 각 PR의 안내서에서 시작합니다. 위 네 컨테이너를 띄워도 이 프로그램들은 자동으로 시작되지 않습니다.
+
+- **ESP32 교차로 신호등** ([#28](https://github.com/sesac-robotics/fms_repo_1/pull/28) · [SignalTimeline](https://github.com/sesac-robotics/fms_repo_1/blob/dc3ccd072c7a840d8365836d640bc8b95da8c08f/Equipment/SignalKit/SignalController/SignalTimeline/README.md)) — 웹에서 A·B·C별로 색을 선택하거나 시간표를 재생합니다. 기본 미리보기는 A → B → C 순으로 녹색 10초, 황색 3초, 전체 적색 2초씩 **45초마다 반복**합니다. 실물 연동을 켜면 각 보드의 회신을 확인합니다. 실물 연동 중 수동 명령을 내리면 재생이 일시 정지됩니다. 카메라가 본 색은 Vision 2에서 별도로 확인합니다.
+- **차량 후미등** ([#25](https://github.com/sesac-robotics/fms_repo_1/pull/25) · [여섯 가지 표시 규약](https://github.com/sesac-robotics/fms_repo_1/blob/ebb4c990c789ab2695c62cc625ed1571a06ba46b/interfaces/vehicle_lights/README.md)) — 내 차의 주행 상태에 맞춰 LED를 켭니다. 앞차를 읽을 때는 같은 차의 점등 순서를 추적합니다. 예를 들어 적색이 계속되면 제동·정지, 적색과 소등이 반복되면 비상 표시입니다. 판독기의 `intention_valid`를 확인합니다.
+- **탑승자 확인** ([#34](https://github.com/sesac-robotics/fms_repo_1/pull/34) · [두 카메라 실험](https://github.com/sesac-robotics/fms_repo_1/blob/8035e0e38f3ad7879b38373305fce1ea0a81de85/experiments/doublecam_face_recognize/README.md)) — 등록 얼굴과의 일치 여부, 코 주변의 깊이 차이, 고개 회전을 함께 확인합니다. 기존 보정은 엄격한 기준을 통과하지 못했습니다. 실험의 PASS는 시연 조건 충족을 뜻하며 탑승 승인과 연결되지 않습니다.
+
+## 시험
+
+Python 3.12에 NumPy와 OpenCV가 설치된 환경에서 저장소 루트 기준으로 실행합니다. 실차 없이 수신기와 영상 처리 관련 테스트 26개를 확인할 수 있습니다.
+
+```bash
+cd experiments/ai_interface/udp
+server_root="$(cd ../../../Server/AMOAIServer && pwd)"
+PYTHONPATH="$server_root/udp:$server_root" python3 -B -m unittest discover -s tests
+```
+
+두 노트북 사이의 Wi-Fi 전송, 차량별 보정 후 차선 좌표, 줄자로 잰 앞차 간격과 추정값의 차이는 현장에서 따로 확인합니다.
+
+Confluence 시험 기록 · [차선 V4](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/7078191) · [신호등과 제한속도](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/8290746) · [앞차와 후미등](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/21528578) · [G-3 교차로](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/33423361) · [3D 라이브니스](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/pages/18645011)
+
+## 개발 규칙
+
+- [팀 통합 PR #33](https://github.com/sesac-robotics/fms_repo_1/pull/33)에 포함된 전방 인식의 실행 방법은 [통합 안내서](../../README.vision.md)를 따릅니다. 주행팀과 주고받는 값의 이름이나 단위를 바꿀 때는 HTTP 명세와 수신 시험을 함께 확인합니다.
+- [저장소 규칙](../../AGENTS.md)과 [작업 절차](../workflow.md)에 따라 `feature/*`에서 `dev`로 PR을 보냅니다. 장비별 `.env`, 실측 보정값, 모델 가중치와 개인 촬영 자료는 커밋에서 제외합니다.
