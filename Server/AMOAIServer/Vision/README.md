@@ -12,7 +12,7 @@
 
 ## 승객 확인
 
-차량 내부 카메라 영상은 승객의 탑승을 안면 인식으로 확인하는 데 사용합니다. 모자이크가 얼굴 특징을 가리면 인식할 수 없으므로 인식 입력에는 모자이크를 적용하지 않습니다. 관제 화면에 표시하는 영상은 별도의 처리 경로에서 관리합니다. 현재 저장소에는 실제 안면 인식과 차량 카메라 연동 구현이 없습니다.
+차량 내부 카메라 영상은 승객의 탑승을 안면 인식으로 확인하는 데 사용합니다. 모자이크가 얼굴 특징을 가리면 인식할 수 없으므로 인식 입력에는 모자이크를 적용하지 않습니다. 관제 화면에 표시하는 영상은 별도의 처리 경로에서 관리합니다. [두 카메라 실험](../../../experiments/doublecam_face_recognize/README.md)에서는 얼굴 일치와 3D 라이브니스를 따로 검증합니다. 차량 카메라와 관제의 탑승 처리 연동은 별도 작업입니다.
 
 [AMO 회의 결정표](https://k8c1.atlassian.net/wiki/spaces/K8C1sesac/database/11763726)
 
@@ -31,4 +31,4 @@ python3 -B Server/AMOAIServer/Vision/receipt_stub.py --vision-id 2 --port 18102
 python3 -B Server/AMOAIServer/Vision/receipt_stub.py --vision-id 3 --port 18103
 ```
 
-[AI Interface와 모의 재현](../AMOAIInterface/README.md)
+[AI Interface 실행 절차](../udp/README.md)
