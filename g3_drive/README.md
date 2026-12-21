@@ -1,131 +1,218 @@
-# G3 c2.27z17_codex
+<div align="center">
 
-현재 버전의 실행 명령, 세 코스의 출발 자세와 목표 좌표, 주의사항은 [Z17_RUN.md](Z17_RUN.md)를 확인하세요.
+# AMoDE — 자율주행 로봇택시 관제 시스템
 
-아래는 초기 lc2.6 개발 기록입니다. 아래에 남아 있는 예전 경로로 실행하면 z17이 적용되지 않습니다.
+**호출부터 도착까지.** Pinky Pro 로봇택시 군집을 운영하는 Fleet Management System
 
-## G-3 비전 통합 주행 시험판 lc2.6
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![ROS 2](https://img.shields.io/badge/ROS_2-22314E?logo=ros&logoColor=white)
+![PyQt6](https://img.shields.io/badge/PyQt6-41CD52?logo=qt&logoColor=white)
+![Android](https://img.shields.io/badge/Android-34A853?logo=android&logoColor=white)
+![ESP32](https://img.shields.io/badge/ESP32-E7352C?logo=espressif&logoColor=white)
 
-## 차선 변경 도중 경계선 확인
+*SeSAC Physical AI 부트캠프 팀 프로젝트 · 2026.11 – 2026.12*
 
-차체가 기울면 같은 점선이 카메라 중심을 넘어갈 수 있습니다. 차선 변경이 시작된 뒤 기존 검출기가 경계선을 확인하지 못하면, 촬영 시점의 오도메트리로 카메라가 관측한 점선 조각과 흰색 선의 위치를 진입 시 측정한 차로 방향에 맞춥니다. 이때 기준 폭은 진입 시 실측값을 사용합니다. 좌우 분류 전에 얻은 관측값을 사용하므로 영상에 좌우가 모두 `unknown`으로 나와도 주행기에서 경계를 재확인할 수 있습니다.
+<img src="docs/media/hero_field.jpg" width="720" alt="Pinky Pro 2대 실차 동시 운행">
 
-- 최근 두 장에서 같은 경계가 5 cm 이상 겹치고 위치와 기울기가 일치해야 합니다. 구분선에는 분리된 점선 조각이 세 개 이상 필요합니다. 옆 차로의 바깥 경계는 점선 또는 14 cm 이상 이어진 좁은 선으로 확인합니다.
-- 아래 2번에 `VLC shift_divider`, `VLC shift_outer_dash`, `VLC shift_outer_solid`가 나오면 각각 구분선, 바깥 점선, 바깥쪽 연속 구간을 처음 재확인한 것입니다. 기존 방식으로 충분히 확인되면 이 로그가 나오지 않을 수 있습니다. 아래 3번이 기록한 JSONL의 `lc.visual_source`, `lc.shift_check`, `lc.visual_age_s`, `lc.width`에서 판정 근거를 볼 수 있습니다.
-- 새 관측이 끊기면 기존과 같이 0.25초에 감속하고 0.40초에 정지합니다. 0.80초 또는 미확인 주행 거리 5 cm 중 하나에 도달하면 목표를 중단합니다. 점선 통과 허가, 라이다 검사, 변경 완료 판정은 기존과 같습니다.
-- 비스듬히 멈췄다면 가드 해제와 바퀴 정지를 확인하고 출발 차로 중앙에 나란히 다시 놓은 뒤 5번부터 진행하세요. 기존 모니터와 RViz가 켜져 있다면 계속 사용할 수 있습니다.
+</div>
 
-## 주행 구성
+---
 
-RViz에서 목표를 받으면 현재 위치와 지도로 진행 순서를 한 번 정합니다. 민트색 선은 계획 미리보기입니다. 주행 중 제어기는 지도 좌표, AMCL 갱신값, 그래프 중심선, 중간 경유점에 접근하지 않습니다. 처음에 오도메트리 좌표로 변환한 최종 목표는 감속과 도착 판정에 사용합니다.
+## 시연
 
-- 직선과 외곽 곡선은 기존 `LK5`의 `LaneKeeper`가 카메라 차선과 가장자리를 따라갑니다. 새 구간마다 두 프레임을 확인합니다. 관측을 놓치면 직전 관측을 최대 0.75초 또는 4.5 cm 중 먼저 도달하는 한도까지만 사용합니다.
-- 연결로에서는 양쪽 점선과 건너편 가로 실선으로 진입 방향과 출구 방향을 추정하거나 안쪽 흰 실선의 곡률을 측정합니다. 외곽에서 안으로 들어갈 때는 두 차로 도로라는 전제로 차로 폭을 적용합니다. 두 프레임이 일치하면 짧은 국소 곡선을 만들고, 차선 관측과 대조하면서 오도메트리로 진행합니다. 재확인이 끊기면 최대 2.3초 또는 8.5 cm 안에서 멈춥니다.
-- 차선 변경기는 좌우 방향만 받고 차선과 폭을 실측해 변경 곡선을 만듭니다. 진행 중 경계선과 진출 차로를 다시 확인합니다. 교차로 좌우회전은 기존 V2L과 V2R의 실측 유도 점선과 안쪽 실선, 정지선 확인 절차를 사용합니다.
-- PC 3 로그의 `camera_vision`, `camera_edge`, `camera_memory`, `camera_opening`, `camera_curb`는 각각 카메라 차선, 가장자리, 직전 관측, 진입로 개구부, 실선 곡률을 뜻합니다. G3 디버그 영상의 녹색 선은 제어기에 선택된 카메라 경로입니다. `vision_wait`는 관측을 더 기다리는 정지 상태입니다. 조건이 회복되지 않으면 목표를 종료합니다.
-- **검증 전 한계**로 장거리 오도메트리 오차, 곡선 중간에서 시작할 때의 구간 판정, 점선이 가려진 연결로, 합류와 교차로 직진을 유의하세요. 회전이나 차선 변경에 필요한 관측을 놓치면 목표 전에 멈출 수 있습니다. 지도 기반 자동 복귀 기능은 없습니다. 우선 짧은 직선과 외곽 한 코너를 각각 확인하세요.
+| 실차 — 2대 동시 운행 (12/18) | 시뮬레이션 — 4대 군집 관제 |
+| :---: | :---: |
+| <img src="docs/media/demo_field.gif" width="360" alt="실차 호출→배차→주행→도착"> | <img src="docs/media/demo_sim.gif" width="360" alt="시뮬레이션 군집 운행"> |
+| 호출 → 배차 → 자율주행 → 도착 보고 전 과정 | 교차로 양보·재배치를 포함한 군집 운영 |
 
-## 좌회전 정지선 진입
+| 관제 GUI (AMO Admin) | 고객 앱 |
+| :---: | :---: |
+| <img src="docs/media/gui_admin.png" width="360" alt="관제 GUI"> | <img src="docs/media/app_user.png" width="200" alt="고객 호출 앱"> |
 
-- 정지 목표까지 10 cm 이내에 들어오면 카메라로 이미 확인한 직진 방향과 현재 오도메트리로 정렬합니다. 확인한 거리 안에서 같은 정지선이 유지될 때만 정렬 기준을 최대 5초 더 사용합니다. 기존 차선 상실 정지 조건은 유지합니다.
-- 정지선이 확인되면 비전과 가장자리 추정 모두에 주행 속도에 비례한 조향 상한을 적용합니다. 마지막 10 cm에서는 최대 3 cm/s로 진행하고 점선이 왼쪽 가장자리에 가까우면 최대 2.25 cm/s로 낮춥니다.
-- 이 구간에서 가장자리 점선을 놓치면 `left_guide_wait`로 멈춥니다. 대기 시작 후 같은 목표에서 새로 확인한 점선만 인정합니다. 1초 안에 재확인하지 못하면 목표를 중단합니다. 정지선 전에 기다린 시간은 무신호 정지선 대기 시간에 합산하지 않습니다.
-- 재시험 로그에서 `left_alignment`, `align_age_s`, `line_room_m`, `left_marks`, `approach_requested_w`와 최종 `w`를 비교하세요. 종료까지 녹화하려면 주행기 종료 후 모니터를 종료하세요.
+📺 **전체 시연 영상**: [실차 완주 영상](docs/media/README.md) · [발표 자료](docs/media/README.md)
 
-**충전 전 종료**는 위 4번에서 아래 가드 해제 명령을 실행하고 실제 바퀴 정지와 `"armed": false`가 반복되는지 확인한 후 진행하세요. 아래 2번 주행기, 아래 3번 모니터, 아래 4번 RViz, 위 2번 카메라·가드, 위 1번 bringup 순서로 실행 중인 창에만 Ctrl+C를 누르세요. PC의 AMCL과 지도 서버는 별도 tmux 세션에 남아 있을 수 있습니다. 충전 후 다시 켜면 1번부터 진행하세요.
+---
 
-**주행기만 교체**할 때는 가드 해제와 정지 상태를 확인한 뒤 아래 2번 주행기를 Ctrl+C로 종료하고 7번 명령을 실행하세요. 기존 G3 모니터와 RViz는 그대로 사용할 수 있습니다. 로봇을 옮긴 경우 5번에서 위치를 다시 잡으세요. 원본 영상을 보는 rqt 창은 닫아 주세요.
+## 프로젝트 소개
 
-첫 구간이 차선 변경이면 가드를 끈 상태에서 목표를 찍고 3초 뒤 아래 2번에 나오는 `G3 PAINT` 기록을 확인하세요. `SEEN`은 해당 순간에 주변 차선 폭과 점선을 확인했다는 뜻입니다. 주행 허가와 목표 차로 판정은 따로 이루어집니다. `WAIT`이면 가드를 끈 채 인식되지 않은 항목과 차체 정렬을 확인하세요. 실제 목표를 다시 입력하면 출발 후의 관측값만으로 목표 차로를 새로 판단합니다.
+AMoDE(Autonomous Mobility-on-Demand)는 **로봇택시 서비스의 전 과정을 축소 구현**한 프로젝트다.
+고객이 앱으로 차량을 호출하면, 관제(FMS)가 차량을 배차하고 경로를 계획하며, Pinky Pro 실차가
+카메라 기반 자율주행으로 승객을 태우고 목적지까지 운행한다. 신호등(ESP32)·교차로 양보·재배치까지
+실제 도시 교통의 축소판을 하나의 시스템으로 묶었다.
 
-12월 14일 실측 지도와 G-3 인쇄판 기준. Pinky de7b 한 대로 비어 있는 실내 트랙에서 시험하는 버전입니다. ROS 2 Jazzy와 도메인 30을 사용합니다. 관제용 ZIP 안의 뷰어는 독립 표시용입니다. 주행 목표는 아래 4번의 RViz에서 입력하세요.
+**검증 결과** *(모든 수치는 [실차] / [시뮬레이션] 태그로 구분)*
 
-## 시작 전
+| 항목 | 결과 | 검증 |
+| --- | --- | --- |
+| 호출→배차→주행→도착 전 과정 완주 | 4건 (12/17 1건 · 12/18 3건) | [실차] |
+| 동시 운행 | 2대 (교차로 양보·차간 추종 포함) | [실차] |
+| 정차 정밀도 | 목표 대비 0.16 m | [실차] |
+| 신호 준수 | 녹색 3회 확인 후 진입 · 빨간불 통과 0회 | [실차] |
+| 대기 위치 자동 복귀 | 오차 1.9 cm | [실차] |
+| 주행 3구간 연속 도착 | 구간 오차 5.8 / 4.2 / 6.3 cm | [실차] |
+| 자동 주차 | 평행 18/18 · 만차 출구 3/3 | [실차] |
+| 신호등 인식 | 검출 mAP 93.04% · 점등 판정 99.01% | 비전 검증셋 |
+| 4대 군집 운영 · 교차로 구역 정리 | 시나리오 통과 | [시뮬레이션] |
+| Cargo 자동 분리 | 공차~700 g 전 조건 성공 | [시뮬레이션] |
+| 자동 테스트 | 231개 통과 | [시뮬레이션] |
 
-이전 가드가 실행 중이면 **위 4**에서 다음 명령을 실행해 실제 정지와 `"armed": false`를 확인합니다. 가드가 이미 종료된 경우에는 로봇이 멈춰 있고 기존 제어 프로그램이 종료된 상태로 시작하세요.
+---
 
-```bash
-timeout 6 ros2 topic pub -r 10 --times 8 /amode/arm std_msgs/msg/Bool '{data: false}'
-timeout 4 ros2 topic echo /amode/guard_status std_msgs/msg/String --field data
+## 시스템 아키텍처
+
+```mermaid
+flowchart LR
+    APP[고객 앱<br/>Android] -->|호출| WEB[Web Service<br/>HTTP API]
+    WEB --> FMS[Main Control FMS<br/>배차·경로·관제]
+    GUI[AMO Admin<br/>PyQt6 관제 GUI] --> FMS
+    FMS -->|MOVE_TO / STOP| AGENT[차량 에이전트<br/>ROS 2]
+    AGENT -->|status 2Hz·도착 보고| FMS
+    AGENT --> CAR[Pinky Pro<br/>카메라 자율주행 + AMCL]
+    FMS -->|신호 계획 5Hz| SIG[ESP32 신호등 키트]
+    CAR -.->|V2 신호 인식| SIG
+    FMS --> DB[(Amo DB<br/>운행 기록)]
+    VISION[Vision / AI Interface] --> FMS
 ```
 
-`goal_lane.py`, `goal_stop.py`, teleop은 함께 실행하지 않습니다. 위 1의 bringup과 PC의 AMCL, map_server는 실행 중이면 중복 실행하지 마세요. **위 3**에서 `battery`를 확인하고 저전압 경고가 있었다면 충전 또는 배터리 교체 후 진행하세요.
+- **관제(FMS)가 두뇌**: 모든 차량의 상태를 모으고, 배차·경로·출발 허가를 결정한다. 차량은 승인 없이는 출발하지 않는다(Motion Gate).
+- **차량은 자율, 판단은 분담**: 차선 추종·신호등 인식은 차량이 카메라로 직접, 교차로 충돌 방지·경로는 관제가 전역 정보로 담당한다.
+- **계약 우선**: ROS 2 토픽·TCP·HTTP 인터페이스를 [interfaces/](interfaces)에 명세로 두고 각 파트가 독립 개발했다.
 
-## 창별 명령
+---
 
-1. **위 1 · Pinky**에서 장치가 꺼져 있는 경우만 실행합니다.
+## 핵심 기능
 
-```bash
-export ROS_DOMAIN_ID=30
-ros2 launch pinky_bringup bringup_robot.launch.xml
-```
+### 관제 (Main Control / FMS)
 
-2. **위 2**에서 기존 카메라와 가드가 종료된 뒤 `pinky@raspi`라면 먼저 `exit`으로 **노트북** 프롬프트에 복귀합니다. 아래 명령은 현재 확인된 로봇 IP를 사용합니다. IP가 바뀌었으면 위 3에서 `hostname -I`로 확인한 주소를 넣으세요. SSH를 통해 스크립트를 실행하며 기존 Pinky 소스는 변경하지 않습니다. `guard ready, armed=False`와 전송 프레임 증가를 확인하세요.
+| 기능 | 내용 |
+| --- | --- |
+| **배차 (Dispatch)** | FCFS 큐 + 7단계 자격 검사 + 에너지 모델 → ETA Greedy 선택 · Lookahead 예약 · Idempotent 처리 |
+| **경로 계획 (Routing)** | Lanelet 그래프 위 Dijkstra(결정적) · 차로 변경 패널티 · 금지 턴/폐쇄 차로 회피 · Multi-stop · Dynamic Rerouting |
+| **Command & Control** | Motion Gate(연결·승인·정지 3조건) · 운영자 명령(409 즉시 거부) · Epoch 만료 · State Watch |
+| **Rebalancing** | 유휴 차량 Coverage 최적화(최악 픽업 시간 최소화) · 자리당 1대 · 자동 복귀 |
+| **교통 조정** | 신호 주기 마스터(ESP32 연동) · 교차로 Conflict Point 양보 · 차간 추종 |
+| **장애 대응** | ack 5 s / link 10 s / stuck 45 s 타이머 · 7단계 보고 검증 · 배터리 미보고 시 전원 제외 |
 
-```bash
-bash ~/Documents/ChatGPT/amode/deliverables/g3_goal_20261214_lc27/connect_pinky.sh 192.168.14.146
-```
+### 주행 — "지도 = 어디로, 카메라 = 어떻게"
 
-3. **위 4 · Pinky**에서 가드를 확인합니다. `armed=false`여야 합니다. 주행기 시작 전에는 `cmd_age_s`가 클 수 있습니다.
+초기의 노드 그래프 주행이 우회전에서 차로를 이탈하는 한계를 겪고, **비전 기반 주행**으로 전환했다.
 
-```bash
-timeout 6 ros2 topic echo --once /amode/guard_status std_msgs/msg/String --field data
-```
+- **전역 경로**: AMCL로 출발 자세를 잡고 도로 그래프를 탐색해 구간별 단계 목록 생성 (예: 출차 → 커브 → 우회전 → 직진 → 정차)
+- **차선 추종**: 차로 중심선 기준 조향 `ω = v(κ + Kθ sinθ − Ke·e)` — 곡률 + 방향 오차 + 좌우 치우침
+- **커브**: 차선이 시야를 벗어나면 직전 곡률 + 오도메트리로 보간, 출구에서 차선 재획득
+- **정지선·신호**: 다중 프레임 검증 후 감속 정차 → 녹색 3프레임/0.4초 + 경로 확보 확인 후 교차로 진입, 회전은 점선 유도선 추종
+- **결과 [실차]**: 주차장 출발 3구간 연속 도착 (D4→마트→학교→시청) — 구간별 오차 **5.8 / 4.2 / 6.3 cm**
 
-4. **아래 4 · PC**에서 새 RViz를 켭니다. 지도에 학교 구역이 위, 초록 주차장이 오른쪽 위로 표시됩니다.
+### 비전 — 카메라로 도로와 탑승자를 읽는다
 
-```bash
-bash ~/Documents/ChatGPT/amode/deliverables/g3_goal_20261214_lc27/overlay/show_lanes.sh
-```
+| 인식 | 모델 | 성능 |
+| --- | --- | --- |
+| 신호등 검출 | YOLO11n (학습 12,093장) | mAP50-95 **93.04%** |
+| 점등 상태 판정 | OpenCV 밝기 비교 | 정확도 **99.01%** (2,730장 중 2,703) |
+| 표지판(제한속도 30/50) | YOLOv8s | 3프레임 연속 확인으로 오표시 제거 |
+| 주변 차량 검출 | YOLOv8n | F1 **99.62%** |
+| 후미등 상태 | YOLOv8n + OpenCV 추적 | Macro F1 **42.65% → 91.25%** |
+| 탑승자 확인 | YuNet + SFace + MediaPipe 삼각측량 | 얼굴 대조 + 깊이 기반 실물 판별 |
 
-5. **아래 1 · PC**에서 실물 로봇을 출발 차로 중앙에 진행 방향과 나란히 놓고 정지한 채로 실행합니다. 교차로 진입 시험은 정지선 25–35 cm 전에서 시작하는 것을 권합니다.
+차선 인식은 V1(UFLD) → V6(ROS 2 경로 발행)까지 6차례 개선 — 차선이 잠시 끊겨도 최대 0.2초
+예측 유지로 **깜빡임 약 80% 감소**(30초 기준 112회 → 31회).
 
-```bash
-Z=~/Documents/ChatGPT/amode/deliverables/g3_goal_20261214_lc27
-bash "$Z/run_relocalize.sh"
-```
+### 주차 — 선은 카메라가, 물체는 라이다가, 확정은 여러 장이
 
-`RELOCALIZED`와 실제 로봇의 방향, RViz의 빨간 스캔과 실측 벽의 정렬을 확인하세요. AMCL 또는 map_server가 비활성인 경우에만 같은 창에서 `bash "$Z/run_localization.sh"`를 실행하세요. 초기 위치 대기 문구가 뜨면 RViz **2D Pose Estimate**에서 로봇 중심을 찍고 앞쪽으로 끌어 놓으세요. AMCL이 이미 활성인데 자동 위치추정 후보가 불확실할 때도 같은 방식으로 수동 지정할 수 있습니다. 실물 로봇을 들어 옮겼다면 가드를 끄고 5번을 반복합니다.
+- **칸 인식**: 카메라로 주차선 후보 생성 + 라이다로 찬 칸 제거(높이 125 mm↑, 모양 무관) → 영상 6장이 5 mm 안에 모이면 빈 칸 확정 (후보 흩어짐 4.7 → 1.4 mm)
+- **주차 경로·정밀 정지**: 몸체 충돌 검사로 이웃 침범 0 · odom 끝 오차 **≤ 3 mm** · 칸 폭은 측정값 대신 표준 240×130 mm 고정(주차선 침범 0)
+- **결과**: [실차] 평행 **18/18** · 직각 17/26 · 만차 출구 3/3 / [시뮬레이션] 평행 45/45 · 직각 54/54
 
-6. **아래 3 · PC**에서 기록 모니터를 켭니다. 주행 시작부터 종료까지 `~/amode_runs/g3_*.jsonl`과 수신한 디버그 영상 `g3_*.mp4`를 기록합니다. 영상은 샘플링된 화면이며 실제 시간과 프레임 누락 여부는 로그로 확인하세요. 주행 명령은 발행하지 않습니다.
+### Cargo — 모터 없는 기계식 결착·분리
 
-```bash
-bash ~/Documents/ChatGPT/amode/deliverables/g3_goal_20261214_lc27/run_monitor.sh
-```
+별도 액추에이터 없이 **기계적 접촉만으로** 트레일러를 결착·견인·분리한다:
+Pinky가 후진하면 정렬 가이드가 Link를 회전시켜 잠금핀이 스프링으로 체결되고(결착),
+하차장의 CAM이 Roller를 밀어 올려 핀을 해제한다(분리).
 
-7. **아래 2 · PC**에서 통합 주행기를 실행합니다. 기존 프로젝트, 카메라 보정 파일, turns_patch 및 Docker 이미지를 사용합니다. 사전 점검이 실패하면 출력된 항목을 해결한 후 같은 명령을 재실행하세요.
+- 3D 프린팅 실물에서 잠금핀 반복 파손 → 실측 물리변수(스프링 k=0.1883 N/mm 등)를 반영한 **PyBullet 물리 시뮬레이션**으로 검증 전환 (Onshape CAD → Trimesh/python-fcl → PyBullet)
+- **분리 [시뮬레이션]**: 공차~700 g·편심·고속 조건 모두 자동 분리·정차 성공 (편심 700 g: 핀 상승 14.01 mm, 해제→이탈 0.855 s)
+- **결착 한계**: 무오차 진입은 적재량별 4/4 성공, 횡·Yaw 오차 조건은 0/48 — 진입 정렬 보조가 다음 과제
 
-```bash
-bash ~/Documents/ChatGPT/amode/deliverables/g3_goal_20261214_lc27/run_drive_udp.sh
-```
+### 서비스·장비
 
-## 목표 미리보기와 주행
+고객 호출 Android 앱 · PyQt6 관제 GUI · PostgreSQL 운행 기록 · ESP32 신호등(micro-ROS)/주차장/충전소 키트.
+상세는 아래 [저장소 구성](#저장소-구성)의 각 README 참고.
 
-1. **가드가 꺼진 상태**에서 아래 2의 `G3 READY`, 카메라 수신 프레임 증가와 `entry-r4 camera ready`를 확인합니다. RViz의 Fixed Frame을 `map`으로 두고 **2D Goal Pose**로 도로 차로 중앙을 찍어 차로 진행 방향으로 끕니다.
-2. 민트색 선은 계획 경로입니다. 아래 3의 `[preview]`에서 순서를 확인하세요. `road`는 도로, `link`는 외곽 연결부, `straight`는 교차로 직진, `V2L`과 `V2R`은 각각 좌회전과 우회전, `VLC`는 차선 변경입니다. `[reject]`가 뜨거나 예상과 다른 우회 경로가 보이면 가드를 켜지 마세요.
-3. **처음에는 같은 차로 30–50 cm 앞 직진**으로 방향과 정지를 확인하세요. 주변 사람과 장애물을 치우고 현장 정지 수단을 확보합니다. **위 4**에서 아래 명령을 실행합니다.
+---
 
-```bash
-timeout 8 ros2 topic pub --once -w 2 --keep-alive 1 /amode/arm std_msgs/msg/Bool '{data: true}'
-timeout 4 ros2 topic echo /amode/guard_status std_msgs/msg/String --field data
-```
+## 트러블슈팅 하이라이트
 
-4. `armed=true`, `front_blocked=false`와 최근 명령 수신을 확인한 다음 **2D Goal Pose로 같은 목표를 새로 찍습니다**. 이전 미리보기는 자동 출발하지 않습니다. 새 클릭 시 그 시점의 자세로 경로를 다시 계산합니다. 주행 중 목표를 다시 찍으면 기존 주행을 취소합니다. 새 목표는 정지 확인 후 다시 입력하세요.
-5. `[arrived]`, `[abort]`, 예상 밖의 움직임이 보이면 **위 4**에서 즉시 아래 명령을 실행하고 실제 정지와 `armed=false`를 확인합니다. 통신이 끊긴 경우 현장 정지 수단을 사용하세요.
+실차 통합에서 각 파트가 겪은 문제와 해결 과정 전체는 [발표 자료](docs/media/README.md)에 정리했다. 대표 사례:
 
-```bash
-timeout 6 ros2 topic pub -r 10 --times 8 /amode/arm std_msgs/msg/Bool '{data: false}'
-timeout 4 ros2 topic echo /amode/guard_status std_msgs/msg/String --field data
-```
+| 파트 | 문제 | 해결 |
+| --- | --- | --- |
+| 관제 | 교통 토픽 QoS 불일치(BEST_EFFORT 발행 ↔ RELIABLE 구독)로 구독 무음 실패 | 센서 QoS로 통일 → [실차] 차간 추종 0.16 m |
+| 관제 | 운행 중 관제 프로세스 중단 | 두절 감지 → 세대(Epoch) 만료 → 운영자 승인 재개 — 설계된 복구가 그대로 작동 |
+| 관제 | 차량 배터리 미보고로 전 차량 배차 제외 | fail-safe 유지한 채 에이전트 고정값 보고로 우회 |
+| 비전 | 차선이 잠깐 끊길 때마다 중심선 깜빡임 | 직전 차선 0.2초 예측 유지 — 30초 기준 112회 → 31회 |
+| 비전 | 멀리서 꺼진 후미등을 모두 놓침 | 직전 위치·색 추적 결합 — Macro F1 42.65% → 91.25% |
+| 비전 | 영상 재전송이 수신을 지연시킴 (p95 723 ms) | 재전송 제거·최신 프레임 우선 — 145 ms, 10 FPS 실차 통합은 UDP 직송 |
+| 주차 | 영상 가장자리 띠를 주차선으로 오인해 엉뚱한 칸 진입 | 가장자리 띠를 선 후보에서 제외 — 이후 연속 성공(옆 2 mm·각 1° 안) |
+| 주차 | 칸 폭을 짧게 읽어 주차선에 붙음 | 측정값 대신 표준 칸 크기 고정 — 주차선 침범 0 |
+| Cargo | 3D 프린팅 잠금핀 반복 파손으로 실물 시험 중단 | 실측 물리변수 기반 PyBullet 시뮬레이션으로 검증 전환 |
 
-## 적용 범위
+---
 
-- G-3 차로 그래프 60개 구간에서 일방통행과 연결 방향을 고려합니다. 차로 중심에서 최대 9 cm 안의 목표를 해당 차로 중심으로 맞춥니다. 화살표는 인접 차로 판정이 모호할 때 참고하며 최종 방향은 차로를 따릅니다. 교차로 내부, 연결로 내부, 차고, 횡단보도와 정지선 인접 지점은 목표로 받지 않습니다.
-- 차선 변경에는 평행한 직선 구간이 최소 78 cm 필요합니다. 점선과 옆 차로 여유를 확인하지 못하면 변경하지 않습니다. 뒤쪽 목표나 가까운 옆 차로는 크게 우회할 수 있습니다. 첫 변경 시험은 직선에 약 1 m 여유를 두세요.
-- 신호가 제공되지 않는 단독 시험장 조건에서는 정지 후 통과합니다. 신호 메시지를 관측한 뒤 신호가 끊기면 해당 교차로 진입을 제한합니다. 다중 차량 관제나 신호 연동은 별도 검증이 필요합니다. 차량이 여럿인 환경에 투입하지 마세요.
-- `[arrived]`는 추정 차체 중심이 차로에 맞춘 목적지에서 4.2 cm 이내이고 해당 차로와 방향 차가 28° 미만이라는 판정입니다. 출발 시 위치 오차와 주행 중 누적되는 오도메트리 오차가 실제 도착 지점에 영향을 줍니다. 원래 클릭과의 거리도 종료 로그에 표시됩니다.
-- `stale`은 센서·위치·가드가 갱신되지 않은 경우입니다. `[abort]` 후에는 가드를 끄고 상태를 확인하세요. 기존 목표로 자동 재출발하지 않습니다. 주행 종료 시 가드를 해제하고 PC 2, PC 3, PC 4, 위 2, 위 1 순으로 필요한 프로세스를 Ctrl+C로 종료합니다.
+## 저장소 구성
 
-## 확인한 범위
+관제와 관리는 PyQt6 앱 하나로 통합하고, 고객 화면은 Android 앱에서 제공한다.
+Main Control과 Web Service는 Python을 사용하며, 실제 차량 구동은 기본적으로 비활성이다.
 
-Python과 Bash 구문, 지도와 의존 파일 해시, 차선 변경 모듈 불러오기를 확인했습니다. 17시 22분 54초에 저장한 디버그 영상과 가장 가까운 로그 자세를 이용해 정지 직전의 점선 검출 결과를 비교했습니다. 원본 센서 시각 동기화와 주행 완료 여부는 실차 확인이 필요합니다. 시뮬레이션과 실차 주행은 하지 않았습니다. 장치와 네트워크 상태는 실행 시 사전 점검에서 다시 확인합니다.
+| 구분 | 구성 요소 | 위치 |
+| --- | --- | --- |
+| UI | [AMO Admin](UI/MainControllerPC/AMOAdmin/README.md) | `UI/MainControllerPC/AMOAdmin` |
+| UI | [고객 앱](UI/UserMobile/AndroidApp/README.md) | `UI/UserMobile/AndroidApp` |
+| Service | [Main Control](Service/AMOMainServer/AmoMainControlService/README.md) | `Service/AMOMainServer/AmoMainControlService` |
+| Service | [Amo DB](Service/AMOMainServer/AmoDB/README.md) | `Service/AMOMainServer/AmoDB` |
+| Service | [Web Service](Service/WebServer/AmoWebService/README.md) | `Service/WebServer/AmoWebService` |
+| Service | [AI Interface](Service/AMOAIServer/AMOAIInterface/README.md) | `Service/AMOAIServer/AMOAIInterface` |
+| Service | [Vision](Service/AMOAIServer/Vision/README.md) | `Service/AMOAIServer/Vision` |
+| Equipment | [Camera Streamer](Equipment/AMOVehicle/AmoControlBoard/CameraStreamer/README.md) | `Equipment/AMOVehicle/AmoControlBoard/CameraStreamer` |
+| Equipment | [Driving Controller](Equipment/AMOVehicle/AmoControlBoard/DrivingController/README.md) | `Equipment/AMOVehicle/AmoControlBoard/DrivingController` |
+| Equipment | [Depot Controller](Equipment/AMODepot/DepotServer/DepotController/README.md) | `Equipment/AMODepot/DepotServer/DepotController` |
+| Equipment | [Parking Controller](Equipment/AMODepot/ParkingStationKit/ParkingControlBoard/ParkingController/README.md) | `Equipment/AMODepot/ParkingStationKit/ParkingControlBoard/ParkingController` |
+| Equipment | [Charging Controller](Equipment/AMODepot/ChargingStationKit/ChargingControlBoard/ChargingController/README.md) | `Equipment/AMODepot/ChargingStationKit/ChargingControlBoard/ChargingController` |
+| Equipment | [LED Controller](Equipment/SignalKit/SignalController/LEDController/README.md) | `Equipment/SignalKit/SignalController/LEDController` |
+| interfaces | [ROS 2 공용 인터페이스](interfaces/amo_msgs/README.md) | `interfaces/amo_msgs` |
+| interfaces | [TCP 계약](interfaces/tcp/README.md) | `interfaces/tcp` |
+| interfaces | [HTTP 계약](interfaces/http/README.md) | `interfaces/http` |
+| maps | [공유 지도](maps/README.md) | `maps` |
+| docker | [배포 환경](docker/README.md) | `docker` |
+| tests | [통합 검증](tests/integration/README.md) | `tests/integration` |
+
+재구성 전 실행 코드와 당시 문서는 [보존 태그](https://github.com/sesac-robotics/fms_repo_1/tree/archive/pre-reconstruction)에서 확인할 수 있다.
+
+---
+
+## 개발 프로세스
+
+이 저장소는 SW Architecture 도면을 기준으로 구성했다. 검증한 구성 요소를 `dev`에서 통합하고,
+팀이 승인한 버전을 `main`에 반영한다.
+
+1. 최신 `dev`에서 개인 작업 브랜치(`feature/*`)를 만든다.
+2. 변경한 기능을 로컬에서 테스트하고 작업 브랜치에만 커밋과 푸시를 한다.
+3. `dev`를 대상으로 PR을 열고 변경 내용, 테스트 결과와 확인하지 못한 항목을 적는다. 팀원이 코드를 검토하고 필요한 테스트를 직접 실행한 뒤 `dev`에 병합한다.
+4. 팀이 통합 결과와 실물 시험 결과를 확인하고 배포를 승인하면 Git 담당자가 `dev` → `main` PR을 병합한다. `main`에 직접 푸시하지 않는다.
+
+기존 브랜치의 코드를 옮길 때는 출처 커밋을 기록하고 검증한 코드와 관련 계약, 테스트만 새 경로로 옮긴다.
+[로컬 검사 명령](docs/checks.md) · [개발 및 검증 규칙](AGENTS.md) · [아키텍처와 연동 쟁점](docs/architecture.md) · [브랜치 작업 절차](docs/workflow.md)
+
+---
+
+## 팀 AMoDE
+
+| 이름 | 파트 | 역할 |
+| --- | --- | --- |
+| 박병준 | 팀장 · 주행 | 프로젝트 총괄 · 차량 주행 제어 |
+| 이종서 | 관제 | Main Control(FMS) — 배차 · 경로 계획 · 교통 정리 |
+| 이영준 | 관제 | 관제 — 관제 화면 · 운행 관리 |
+| 김상원 | 주행 | 차량 주행 제어 — 차선 추종 · 커브/정지선 처리 |
+| 장현우 | 비전 | 차선·정지선 · 신호등·표지판 인식 |
+| 김민지 | 비전 | 주변 차량 · 탑승자 확인 |
+| 성재민 | 주차 | 주차 칸 탐색 · 진입 경로 · 자동 주차 |
+| 윤중호 | Cargo | 화물 결착·분리 기구 설계 · 물리 시뮬레이션 |
