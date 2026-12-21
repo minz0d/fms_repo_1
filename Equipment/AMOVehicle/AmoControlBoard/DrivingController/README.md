@@ -15,4 +15,4 @@ ROS 2로 Main Control과 명령, 접수 결과, 관측 상태를 주고받습니
 | 폴더 | 내용 |
 |---|---|
 | [basic_drive](basic_drive) | 기본 주행 5가지(차선 유지, 정지선·좌우회전, 신호·표지, 차선 변경, 앞뒤 차량 있을 때 차선 변경). 비전 차선 + 지도 + LiDAR, 시뮬레이션 검증 |
-| [parking](parking) | Pinky 주차 패키지 |
+| [parking](parking) | Pinky 주차: 주차장 빈 칸 찾기, 평행·직각(전면·후면) 주차, 만차면 출구. 카메라 + LiDAR + odom, 시뮬레이션과 실물 검증 |
