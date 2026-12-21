@@ -1,6 +1,6 @@
 # Pinky G3 팀원 실행 안내 · c2.27z26_signal
 
-`final_driving`의 실행 폴더는 [g3_drive](./)입니다. 2026년 12월 17일에 사용한 z26의 주행기, 가드, 지도, RViz 설정을 함께 사용하세요. 이전 버전에서 켜 둔 가드와 주행기는 주행 해제와 바퀴 정지를 확인한 뒤 종료하세요. 두 프로세스 모두 z26으로 다시 시작해야 합니다.
+`dev`의 실행 폴더는 [g3_drive](./)입니다. 12월 17일 z26의 주행기, 가드, 지도, RViz 설정과 12월 18일 관제 연동 코드를 함께 사용합니다. 이전 버전에서 켜 둔 가드와 주행기는 주행 해제와 바퀴 정지를 확인한 뒤 종료하세요. 두 프로세스 모두 z26으로 다시 시작해야 합니다.
 
 > **사람과 다른 로봇이 없는 통제된 모형 트랙 전용입니다.** 기본 설정에서 전방 장애물 자동 정지가 꺼져 있습니다. 라이다 상태 검사는 계속 동작합니다. 전원을 즉시 차단할 수 있게 준비하세요. 동일 네트워크에서 다른 로봇이 같은 ROS 도메인을 사용하면 구동을 허용하지 마세요.
 
@@ -11,7 +11,7 @@ Ubuntu 24.04, ROS 2 Jazzy, Fast DDS, Nav2, RViz2, tmux, Docker, Python 3.12와 N
 아래는 새 PC에서 원본 스크립트가 찾는 경로를 연결하는 예입니다. `~/fms_repo_1`에 기존 작업이 있으면 그대로 두고 별도 경로에서 클론하세요. 이때 기존 `~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive`도 `team.sha256`과 일치해야 합니다.
 
 ```bash
-git clone --single-branch --branch final_driving https://github.com/sesac-robotics/fms_repo_1.git ~/fms_repo_1
+git clone --single-branch --branch dev https://github.com/sesac-robotics/fms_repo_1.git ~/fms_repo_1
 cd ~/fms_repo_1/g3_drive
 ```
 
@@ -75,7 +75,23 @@ python3.12 -m venv ~/Documents/yolo11
 ## 로봇별 준비
 
 - **de7b**는 기본 도메인 30과 `~/calib/pinky_de7b.yaml`을 사용합니다. Pinky의 `~/amode_basic_drive/amode_drive`에는 [기본 주행 패키지](../Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive/amode_drive/)가 필요합니다. 가드와 카메라는 노트북의 `connect_pinky.sh`에서 함께 시작합니다.
-- **다른 로봇**에서는 해당 로봇의 보정값과 별도 도메인을 사용하세요. 기존 팀원 도구 [make_robot_kit.sh](make_robot_kit.sh)는 로봇별 사본을 만듭니다. 예를 들어 e039의 도메인이 31이고 카메라 회전, 해상도, 장착 위치가 기존 보정 조건과 일치할 때만 `bash make_robot_kit.sh 31 e039 "$PWD" "$PWD/runtime/calibration/pinky_e039.yaml"`을 사용하세요. 사본에서 `bash send_guard.sh <로봇IP>`로 로봇에 패키지를 준비하고, 이후 모든 경로는 그 사본을 기준으로 사용하세요. 기존 임시 폴더가 있으면 먼저 버전을 확인하세요.
+- **e039**는 카메라 회전, 해상도, 장착 위치가 보정 조건과 일치할 때 아래 명령으로 전용 사본을 만드세요. 원본 `g3_drive`에서 모델 설치와 해시 검사를 먼저 마치세요.
+
+```bash
+cd ~/fms_repo_1/g3_drive
+bash make_robot_kit.sh 31 e039
+```
+
+### 12월 18일 관제 연동 설정
+
+| 차량 | 실행 폴더 | ROS 도메인 | 카메라 UDP | 관제 주행 컨테이너 | 보정 파일 |
+|---|---|---|---|---|---|
+| de7b | `g3_drive` | 30 | 47000 | `amode-drive-30` | `pinky_de7b.yaml` |
+| e039 | `g3_drive_e039` | 31 | 47001 | `amode-drive-31` | `pinky_e039.yaml` |
+
+e039는 새 사본에서 `bash send_guard.sh <로봇IP>`로 가드를 준비하세요. 기존 사본과 로봇의 임시 폴더는 자동으로 갱신되지 않습니다. 기존 사본을 쓰고 있다면 별도 경로에 새 사본을 만들고 로봇 쪽 버전도 확인하세요. 가드와 PC 수신기는 반드시 같은 사본을 사용하세요.
+
+관제에서 명령을 받을 때는 아래 실행 순서의 주행기 단계에서 `bash "$K/run_drive_fms.sh"`를 사용하세요. 실행 창에 이전 차량의 `AMODE_DOMAIN`, `AMODE_CALIB`, `AMODE_PC_ENV`가 남아 있으면 사본의 기본값보다 우선합니다. 실행 전 해당 값을 확인하세요. 다른 보정 파일을 쓰려면 키트 생성 시 네 번째 인수로 지정하세요.
 
 ## 실행 순서
 
