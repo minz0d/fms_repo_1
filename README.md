@@ -1,218 +1,263 @@
 <div align="center">
 
-# AMoDE — 자율주행 로봇택시 관제 시스템
+# 🚕 AMoDE
+### 택시와 렌터카의 경계를 없앤 호출형 자율주행 모빌리티 서비스
 
-**호출부터 도착까지.** Pinky Pro 로봇택시 군집을 운영하는 Fleet Management System
+**Autonomous Mobility-on-Demand Everywhere**
 
-![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
-![ROS 2](https://img.shields.io/badge/ROS_2-22314E?logo=ros&logoColor=white)
-![PyQt6](https://img.shields.io/badge/PyQt6-41CD52?logo=qt&logoColor=white)
-![Android](https://img.shields.io/badge/Android-34A853?logo=android&logoColor=white)
-![ESP32](https://img.shields.io/badge/ESP32-E7352C?logo=espressif&logoColor=white)
+**Physical AI 로보틱스 실전랩 부트캠프** · 자율주행 시스템 통합 프로젝트 1팀 (8인) · 2026.11 – 2026.12
 
-*SeSAC Physical AI 부트캠프 팀 프로젝트 · 2026.11 – 2026.12*
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![ROS 2](https://img.shields.io/badge/ROS_2_Jazzy-22314E?logo=ros&logoColor=white) ![YOLO](https://img.shields.io/badge/Ultralytics_YOLO-111F68?logo=yolo&logoColor=white) ![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?logo=opencv&logoColor=white) ![ONNX](https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) ![PyQt6](https://img.shields.io/badge/PyQt6-41CD52?logo=qt&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![ESP32](https://img.shields.io/badge/ESP32-E7352C?logo=espressif&logoColor=white)
 
-<img src="docs/media/hero_field.jpg" width="720" alt="Pinky Pro 2대 실차 동시 운행">
+<sub>차량을 호출하면 관제 서버가 배차하고, 소형 로봇 Pinky Pro가 카메라로 차선과 신호를 읽으며 목적지까지 스스로 주행합니다</sub>
+
+<img src="docs/images/s1-dispatch.gif" width="720" alt="모형 도로에서 Pinky Pro 차량이 주행하는 시연">
+
+<sub>S1. 호출 · 배차 · 출발 — 배차받은 차량이 모형 도로를 주행하는 모습 (배속)</sub>
 
 </div>
 
 ---
 
+## 한눈에 보기
+
+| | |
+|---|---|
+| **문제** | 자율주행 차량 여러 대를 함께 운용하려면 효율적인 배차, 경로 충돌 방지, 교통법규 준수를 동시에 해결해야 함 |
+| **해결** | 관제는 배차·경로·교통 정리를 맡고, 각 차량은 카메라로 도로를 보며 독립적으로 주행하는 구조로 분리 |
+| **서비스** | Taxi(호출 이동) · Rent(이용 후 자동 주차·반납) · Cargo(화물 트레일러 견인) |
+| **구성** | 관제 서버 + AI 서버 + 주행 노트북 + Pinky Pro + ESP32 신호등 3대 |
+
+| 실차 호출 완주 | 실차 동시 운행 | 신호등 검출 | 점등 상태 판정 | 앞차 검출 | 실차 평행 주차 |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| **4건** | **2대** | **93.04%** | **99.01%** | **99.62%** | **18 / 18** |
+| 호출→배차→승차→하차 | 단일 관제 | mAP50-95 | 2,730장 중 2,703장 | F1 · 시험 130장 | 성공 / 시도 |
+
+---
+
 ## 시연
 
-| 실차 — 2대 동시 운행 (12/18) | 시뮬레이션 — 4대 군집 관제 |
-| :---: | :---: |
-| <img src="docs/media/demo_field.gif" width="360" alt="실차 호출→배차→주행→도착"> | <img src="docs/media/demo_sim.gif" width="360" alt="시뮬레이션 군집 운행"> |
-| 호출 → 배차 → 자율주행 → 도착 보고 전 과정 | 교차로 양보·재배치를 포함한 군집 운영 |
+손님 한 명의 이동 순서를 따라 구성한 시나리오입니다. S1은 맨 위 영상입니다.
 
-| 관제 GUI (AMO Admin) | 고객 앱 |
-| :---: | :---: |
-| <img src="docs/media/gui_admin.png" width="360" alt="관제 GUI"> | <img src="docs/media/app_user.png" width="200" alt="고객 호출 앱"> |
+<div align="center">
 
-📺 **전체 시연 영상**: [실차 완주 영상](docs/media/README.md) · [발표 자료](docs/media/README.md)
+| S2. 차선 주행 | S3. 신호 교차로 |
+|:---:|:---:|
+| <img src="docs/images/s2-lane.gif" width="400" alt="S2 차선 주행"> | <img src="docs/images/s3-signal.gif" width="400" alt="S3 신호 교차로 좌회전"> |
+| 직선과 급커브를 차로 가운데로 주행 | 정지선에서 대기하다가 초록불에 좌회전 |
+| **S4. 어린이 보호구역** | **S5. 차선 변경** |
+| <img src="docs/images/s4-schoolzone.gif" width="400" alt="S4 어린이 보호구역 감속"> | <img src="docs/images/s5-lanechange.gif" width="300" alt="S5 차선 변경"> |
+| 붉은 노면과 표지판을 인식해 제한속도 50 → 30 전환 | 점선 확인 → 옆 차로가 비면 S자로 이동 → 새 차로 정렬 |
+| **S7. 자동 주차** | **S8. 관제 (4대 시뮬레이션)** |
+| <img src="docs/images/s7-parking-parallel.gif" width="400" alt="S7 평행 주차"> | <img src="docs/images/s8-fleet-sim.gif" width="400" alt="4대 군집 관제 시뮬레이션"> |
+| 빈 칸을 스스로 찾아 주차 | 신호와 교차로 진입 순서를 정리하며 4대 운영 |
+
+</div>
+
+<div align="center">
+<sub>긴 영상은 배속으로 줄였습니다. 원본: <a href="docs/videos/s1-dispatch.mp4">S1 전체 (MP4, 45초)</a> · <a href="docs/videos/cargo-coupling.mp4">Cargo 결착 (MP4)</a> · <a href="docs/videos/cargo-release.mp4">Cargo 분리 (MP4)</a></sub>
+</div>
 
 ---
 
-## 프로젝트 소개
+## 시스템 구조
 
-AMoDE(Autonomous Mobility-on-Demand)는 **로봇택시 서비스의 전 과정을 축소 구현**한 프로젝트다.
-고객이 앱으로 차량을 호출하면, 관제(FMS)가 차량을 배차하고 경로를 계획하며, Pinky Pro 실차가
-카메라 기반 자율주행으로 승객을 태우고 목적지까지 운행한다. 신호등(ESP32)·교차로 양보·재배치까지
-실제 도시 교통의 축소판을 하나의 시스템으로 묶었다.
+<img src="docs/images/sw-architecture.png" width="820" alt="SW 구성도">
 
-**검증 결과** *(모든 수치는 [실차] / [시뮬레이션] 태그로 구분)*
+| 구성 | 역할 | 기술 |
+|:---|:---|:---|
+| **Main Control** | 배차, 경로 계획, 교차로·합류 정리, 이상 상황 처리 | FastAPI · PostgreSQL · ROS 2 |
+| **AI Interface · Vision** | 카메라 영상 수신, 비전 모델 3개 호출, 결과 취합·전달 | UDP · HTTP · YOLO · OpenCV · Docker |
+| **주행 제어기** | 차선 추종, 정지선·신호 대응, 교차로 회전, 차선 변경 | ROS 2 · AMCL · 오도메트리 |
+| **관제 화면** | 실시간 지도, 차량 상태, 운영자 명령 | PyQt6 · TCP |
+| **신호등** | 교차로 신호 3대 제어, 관제와 연동 | ESP32 · micro-ROS |
+
+<details><summary><strong>통신 구조 · HW 구성 · 시연 지도</strong> — 클릭하여 펼치기</summary>
+
+<br>
+
+**통신 구조**
+
+<img src="docs/images/communication.png" width="820" alt="통신 구조">
+
+**HW 구성**
+
+<img src="docs/images/hw-architecture.png" width="820" alt="HW 구성">
+
+**시연 지도** — 한 차로 폭 195 mm (Pinky 폭 110~120 mm), T자 교차로에 신호등 3대
+
+<img src="docs/images/track-map.png" width="560" alt="시연 시나리오 지도">
+
+</details>
+
+---
+
+## 1. 비전 — 카메라로 도로를 읽는다
+
+<img src="docs/images/vision-architecture.png" width="820" alt="비전 시스템 구조">
+
+AI Interface가 Pinky의 640×480 영상을 UDP로 받아 비전 서비스 3개에 같은 사진을 병렬로 보냅니다. 결과는 `robot_id`와 `frame_id`로 묶어 주행 노트북에 HTTP로 전달합니다.
+
+| 차선 인식 | 정지선 인식 |
+|:---:|:---:|
+| <img src="docs/images/vision-lane.gif" width="400" alt="차선 인식"> | <img src="docs/images/vision-stopline.gif" width="400" alt="정지선 인식"> |
+| 좌우 차선을 추적해 차로 중심선과 조향 경로 계산 | OpenCV로 정지선을 찾아 남은 거리 추정 |
+| **신호등 인식** | **제한속도 표지판 인식** |
+| <img src="docs/images/vision-traffic-light.gif" width="400" alt="신호등 인식"> | <img src="docs/images/vision-sign.gif" width="400" alt="표지판 인식"> |
+| YOLO11n으로 검출하고 램프 밝기를 비교해 색 판정 | YOLOv8s로 30·50 구분, 3프레임 연속일 때만 표시 |
+| **주변 차량 · 후미등 인식** | **비상 차량 · 장애물 인식** |
+| <img src="docs/images/vision-vehicle.gif" width="400" alt="차량과 후미등 인식"> | <img src="docs/images/vision-hazard.gif" width="400" alt="비상 점멸과 장애물 인식"> |
+| 차체를 검출하고 후미등의 적색·소등·좌우 황색 판정 | 앞차의 비상 점멸과 장애물이 놓인 차로 확인 |
+
+**탑승자 확인**은 YuNet·SFace로 등록한 얼굴인지 비교하고, 두 카메라의 얼굴 특징점을 삼각측량해 사진이 아닌 실제 얼굴인지 판별합니다.
+
+| 항목 | 결과 | 평가 기준 |
+|---|---:|---|
+| 신호등 검출 mAP50-95 | **93.04%** | 검증 이미지 1,233장 (학습 12,093장) |
+| 점등 상태 판정 정확도 | **99.01%** | 신호등 크롭 2,730장 중 2,703장 |
+| 주변 차량 검출 F1 | **99.62%** | 시험 이미지 130장 |
+| 후미등 상태 Macro F1 | 42.65% → **91.25%** | 추적 개선 후 기존 시험 48장 재평가 |
+| 중심선 깜빡임 | 112회 → **31회** | 같은 30초 영상, 최대 0.2초 예측 유지 |
+
+---
+
+## 2. 관제 — 모든 판단은 Main Control 한 곳에서
+
+- **배차** — 선착순 큐에서 7단계 자격 검사를 통과한 차량 중 도착 예상 시간이 가장 짧은 차량 선택
+- **경로 계획** — 차로 단위 Lanelet 그래프에서 Dijkstra로 탐색하고, 경로가 막히면 다시 계산
+- **출발 허가** — 연결됨 · 승인 대기 없음 · 정지 아님을 모두 만족해야 출발 (Motion Gate)
+- **재배치** — 빈 차를 대기 자리에 한 대씩 분산해 가장 먼 픽업 시간을 최소화
+- **이상 처리** — 명령 응답 없음 5초, 상태 보고 없음 10초, 운행 중 정지 45초를 기준으로 재배차·연결 끊김·운영자 알림 처리
 
 | 항목 | 결과 | 검증 |
-| --- | --- | --- |
-| 호출→배차→주행→도착 전 과정 완주 | 4건 (12/17 1건 · 12/18 3건) | [실차] |
-| 동시 운행 | 2대 (교차로 양보·차간 추종 포함) | [실차] |
-| 정차 정밀도 | 목표 대비 0.16 m | [실차] |
-| 신호 준수 | 녹색 3회 확인 후 진입 · 빨간불 통과 0회 | [실차] |
-| 대기 위치 자동 복귀 | 오차 1.9 cm | [실차] |
-| 주행 3구간 연속 도착 | 구간 오차 5.8 / 4.2 / 6.3 cm | [실차] |
-| 자동 주차 | 평행 18/18 · 만차 출구 3/3 | [실차] |
-| 신호등 인식 | 검출 mAP 93.04% · 점등 판정 99.01% | 비전 검증셋 |
-| 4대 군집 운영 · 교차로 구역 정리 | 시나리오 통과 | [시뮬레이션] |
-| Cargo 자동 분리 | 공차~700 g 전 조건 성공 | [시뮬레이션] |
-| 자동 테스트 | 231개 통과 | [시뮬레이션] |
+|---|---:|:---:|
+| 호출 → 배차 → 승차 → 하차 완주 | **4건** | 실차 |
+| 단일 관제 동시 운행 | **2대** | 실차 |
+| 앞차 뒤 자동 정지 후 재출발 | **0.16 m** | 실차 |
+| 4대 군집 운영 | 시나리오 통과 | 시뮬레이션 |
+| 자동 테스트 | **231개** 통과 | 시뮬레이션 |
 
 ---
 
-## 시스템 아키텍처
+## 3. 주행 — 지도는 어디로, 카메라는 어떻게
 
-```mermaid
-flowchart LR
-    APP[고객 앱<br/>Android] -->|호출| WEB[Web Service<br/>HTTP API]
-    WEB --> FMS[Main Control FMS<br/>배차·경로·관제]
-    GUI[AMO Admin<br/>PyQt6 관제 GUI] --> FMS
-    FMS -->|MOVE_TO / STOP| AGENT[차량 에이전트<br/>ROS 2]
-    AGENT -->|status 2Hz·도착 보고| FMS
-    AGENT --> CAR[Pinky Pro<br/>카메라 자율주행 + AMCL]
-    FMS -->|신호 계획 5Hz| SIG[ESP32 신호등 키트]
-    CAR -.->|V2 신호 인식| SIG
-    FMS --> DB[(Amo DB<br/>운행 기록)]
-    VISION[Vision / AI Interface] --> FMS
+처음에는 노드 그래프를 따라 달렸지만 우회전에서 차로를 벗어났습니다. 그래서 지도는 갈 길만 정하고, 실제 조향은 카메라로 본 차선을 따르도록 바꿨습니다.
+
+- **차선 추종** — 곡률, 방향 오차, 좌우 치우침으로 조향 계산: `ω = v(κ + Kθ·sinθ − Ke·e)`
+- **커브** — 차선이 시야에서 사라지면 직전 곡선과 바퀴 이동량으로 이어 가고, 출구에서 다시 찾은 차선으로 갱신
+- **신호 교차로** — 정지선에 멈춘 뒤 녹색 3프레임·0.4초와 경로 확보를 확인하고 진입
+- **실차 결과** — 주차장에서 출발해 세 구간 연속 도착, 구간별 오차 **5.8 · 4.2 · 6.3 cm**
+
+---
+
+## 4. 주차 — 선은 카메라가, 물체는 라이다가
+
+| 평행 주차 | 직각 주차 |
+|:---:|:---:|
+| <img src="docs/images/s7-parking-parallel.gif" width="400" alt="평행 주차"> | <img src="docs/images/s7-parking-perpendicular.gif" width="400" alt="직각 주차"> |
+
+카메라로 주차선 후보를 만들고 라이다로 찬 칸을 제외합니다. 영상 6장이 5 mm 안에서 일치하면 빈 칸으로 확정하고, 충돌 검사를 거친 경로로 들어갑니다.
+
+| 구분 | 실차 (성공 / 시도) | 시뮬레이션 |
+|---|:---:|:---:|
+| 평행 주차 | **18 / 18** | 45 / 45 |
+| 직각 주차 | **17 / 26** | 54 / 54 |
+| 만차 시 출구 이동 | **3 / 3** | — |
+
+---
+
+## 5. Cargo — 모터 없는 결착과 분리
+
+| 자동 결착 | 자동 분리 |
+|:---:|:---:|
+| <img src="docs/images/cargo-coupling.gif" width="400" alt="Cargo 자동 결착"> | <img src="docs/images/cargo-release.gif" width="400" alt="Cargo 자동 분리"> |
+| 후진하면 가이드가 정렬하고 스프링 핀이 잠김 | 하차장의 CAM이 핀을 들어 올려 트레일러 분리 |
+
+<img src="docs/images/cargo-structure.png" width="820" alt="Cargo 구조">
+
+3D 프린팅 잠금핀이 반복해서 파손되어, 실측한 스프링·탄성가이드 값을 넣은 PyBullet 시뮬레이션으로 검증을 이어 갔습니다. 분리는 공차~700 g의 시험 조건에서 모두 성공했습니다. 결착은 오차가 없을 때 4/4 성공했지만, 진입 위치나 각도가 어긋난 조건에서는 0/48로 실패해 개선 과제로 남았습니다.
+
+---
+
+## 문제 해결
+
+| 파트 | 문제 | 해결 | 결과 |
+|---|---|---|---|
+| 비전 | 빠진 사진을 재전송하자 수신이 지연됨 | 재전송을 없애고 최신 사진 우선 처리 | p95 수신 지연 **723 → 145 ms** |
+| 비전 | 실물과 불빛 배열이 다르고 신호등이 감지 범위 밖에 있음 | 실물 배열로 재학습하고 교차로 폭 조정 | 신호등 거리 **95 → 57 cm**, 범위 안으로 확보 |
+| 비전 | 우회전 금지 표지를 30으로 잘못 읽음 | 3프레임 연속일 때만 표시 | 해당 영상 오표시 **2 → 0프레임** |
+| 비전 | 멀리서 꺼진 후미등을 놓침 | 직전 위치와 색을 함께 추적 | Macro F1 **42.65 → 91.25%** |
+| 관제 | QoS 불일치로 차간 추종이 작동하지 않음 | 교통 토픽 구독을 센서 QoS로 통일 | 앞차 뒤 **0.16 m** 자동 정지 |
+| 주차 | 영상 가장자리 띠를 주차선으로 오인 | 가장자리 띠를 선 후보에서 제외 | 3~6회 연속 성공 |
+
+---
+
+## 저장소 구조
+
+```
+fms_repo_1/
+├── Server/AMOAIServer/
+│   ├── udp/                      # AI Interface: 영상 수신 · 비전 호출 · 결과 전달
+│   └── Vision/                   # 차선·정지선 / 신호등·표지판 / 앞차·후미등
+├── Service/
+│   ├── AMOMainServer/            # Main Control(FMS) · DB 마이그레이션
+│   └── AMOAIServer/Vision/       # 후미등 점멸 판정
+├── Equipment/
+│   ├── AMOVehicle/               # 주행(g3_drive) · 주차(parking) · 후미등
+│   └── SignalKit/                # ESP32 신호등
+├── UI/MainControllerPC/AMOAdmin/ # PyQt6 관제 화면
+├── interfaces/                   # ROS 2 · TCP · HTTP 규격
+├── experiments/                  # 인식 · 전송 · 탑승자 확인 실험
+├── docker/                       # 비전 서비스 배포
+├── maps/ · tests/
+└── docs/                         # 설계 문서 · README 이미지 · 영상
 ```
 
-- **관제(FMS)가 두뇌**: 모든 차량의 상태를 모으고, 배차·경로·출발 허가를 결정한다. 차량은 승인 없이는 출발하지 않는다(Motion Gate).
-- **차량은 자율, 판단은 분담**: 차선 추종·신호등 인식은 차량이 카메라로 직접, 교차로 충돌 방지·경로는 관제가 전역 정보로 담당한다.
-- **계약 우선**: ROS 2 토픽·TCP·HTTP 인터페이스를 [interfaces/](interfaces)에 명세로 두고 각 파트가 독립 개발했다.
+## 실행
+
+```bash
+# 관제 서버 (로봇 없이 시뮬레이션)
+cd Service/AMOMainServer/AmoMainControlService
+uv sync
+AMO_SIMULATION=1 AMO_DEV_PASSWORD='<개발용 비밀번호>' uv run amo-main-control
+
+# 관제 화면 (다른 터미널, admin@amo.local로 로그인)
+cd UI/MainControllerPC/AMOAdmin
+uv sync && uv run amo-admin
+
+# 비전 (.env에 AI 노트북 · 주행 노트북 · Pinky 주소 입력)
+cd Server/AMOAIServer/udp
+cp -n .env.example .env
+bash run-link.sh drive     # 주행 노트북: 결과 수신
+bash run-link.sh ai        # AI 노트북: 모델 준비 · 컨테이너 실행
+bash run-link.sh camera    # AI 노트북: Pinky 카메라 송신
+```
+
+> 비전 모델은 원본 팀 저장소의 [Release](https://github.com/sesac-robotics/fms_repo_1/releases/tag/pinky-ai-interface-udp-v1.0.0)에서 받습니다. 자세한 내용은 [관제](Service/AMOMainServer/AmoMainControlService/README.md) · [비전](Server/AMOAIServer/Vision/README.md) · [주행](Equipment/AMOVehicle/AmoControlBoard/DrivingController/README.md) · [주차](Equipment/AMOVehicle/AmoControlBoard/DrivingController/parking/README.md) README에 있습니다.
 
 ---
 
-## 핵심 기능
-
-### 관제 (Main Control / FMS)
-
-| 기능 | 내용 |
-| --- | --- |
-| **배차 (Dispatch)** | FCFS 큐 + 7단계 자격 검사 + 에너지 모델 → ETA Greedy 선택 · Lookahead 예약 · Idempotent 처리 |
-| **경로 계획 (Routing)** | Lanelet 그래프 위 Dijkstra(결정적) · 차로 변경 패널티 · 금지 턴/폐쇄 차로 회피 · Multi-stop · Dynamic Rerouting |
-| **Command & Control** | Motion Gate(연결·승인·정지 3조건) · 운영자 명령(409 즉시 거부) · Epoch 만료 · State Watch |
-| **Rebalancing** | 유휴 차량 Coverage 최적화(최악 픽업 시간 최소화) · 자리당 1대 · 자동 복귀 |
-| **교통 조정** | 신호 주기 마스터(ESP32 연동) · 교차로 Conflict Point 양보 · 차간 추종 |
-| **장애 대응** | ack 5 s / link 10 s / stuck 45 s 타이머 · 7단계 보고 검증 · 배터리 미보고 시 전원 제외 |
-
-### 주행 — "지도 = 어디로, 카메라 = 어떻게"
-
-초기의 노드 그래프 주행이 우회전에서 차로를 이탈하는 한계를 겪고, **비전 기반 주행**으로 전환했다.
-
-- **전역 경로**: AMCL로 출발 자세를 잡고 도로 그래프를 탐색해 구간별 단계 목록 생성 (예: 출차 → 커브 → 우회전 → 직진 → 정차)
-- **차선 추종**: 차로 중심선 기준 조향 `ω = v(κ + Kθ sinθ − Ke·e)` — 곡률 + 방향 오차 + 좌우 치우침
-- **커브**: 차선이 시야를 벗어나면 직전 곡률 + 오도메트리로 보간, 출구에서 차선 재획득
-- **정지선·신호**: 다중 프레임 검증 후 감속 정차 → 녹색 3프레임/0.4초 + 경로 확보 확인 후 교차로 진입, 회전은 점선 유도선 추종
-- **결과 [실차]**: 주차장 출발 3구간 연속 도착 (D4→마트→학교→시청) — 구간별 오차 **5.8 / 4.2 / 6.3 cm**
-
-### 비전 — 카메라로 도로와 탑승자를 읽는다
-
-| 인식 | 모델 | 성능 |
-| --- | --- | --- |
-| 신호등 검출 | YOLO11n (학습 12,093장) | mAP50-95 **93.04%** |
-| 점등 상태 판정 | OpenCV 밝기 비교 | 정확도 **99.01%** (2,730장 중 2,703) |
-| 표지판(제한속도 30/50) | YOLOv8s | 3프레임 연속 확인으로 오표시 제거 |
-| 주변 차량 검출 | YOLOv8n | F1 **99.62%** |
-| 후미등 상태 | YOLOv8n + OpenCV 추적 | Macro F1 **42.65% → 91.25%** |
-| 탑승자 확인 | YuNet + SFace + MediaPipe 삼각측량 | 얼굴 대조 + 깊이 기반 실물 판별 |
-
-차선 인식은 V1(UFLD) → V6(ROS 2 경로 발행)까지 6차례 개선 — 차선이 잠시 끊겨도 최대 0.2초
-예측 유지로 **깜빡임 약 80% 감소**(30초 기준 112회 → 31회).
-
-### 주차 — 선은 카메라가, 물체는 라이다가, 확정은 여러 장이
-
-- **칸 인식**: 카메라로 주차선 후보 생성 + 라이다로 찬 칸 제거(높이 125 mm↑, 모양 무관) → 영상 6장이 5 mm 안에 모이면 빈 칸 확정 (후보 흩어짐 4.7 → 1.4 mm)
-- **주차 경로·정밀 정지**: 몸체 충돌 검사로 이웃 침범 0 · odom 끝 오차 **≤ 3 mm** · 칸 폭은 측정값 대신 표준 240×130 mm 고정(주차선 침범 0)
-- **결과**: [실차] 평행 **18/18** · 직각 17/26 · 만차 출구 3/3 / [시뮬레이션] 평행 45/45 · 직각 54/54
-
-### Cargo — 모터 없는 기계식 결착·분리
-
-별도 액추에이터 없이 **기계적 접촉만으로** 트레일러를 결착·견인·분리한다:
-Pinky가 후진하면 정렬 가이드가 Link를 회전시켜 잠금핀이 스프링으로 체결되고(결착),
-하차장의 CAM이 Roller를 밀어 올려 핀을 해제한다(분리).
-
-- 3D 프린팅 실물에서 잠금핀 반복 파손 → 실측 물리변수(스프링 k=0.1883 N/mm 등)를 반영한 **PyBullet 물리 시뮬레이션**으로 검증 전환 (Onshape CAD → Trimesh/python-fcl → PyBullet)
-- **분리 [시뮬레이션]**: 공차~700 g·편심·고속 조건 모두 자동 분리·정차 성공 (편심 700 g: 핀 상승 14.01 mm, 해제→이탈 0.855 s)
-- **결착 한계**: 무오차 진입은 적재량별 4/4 성공, 횡·Yaw 오차 조건은 0/48 — 진입 정렬 보조가 다음 과제
-
-### 서비스·장비
-
-고객 호출 Android 앱 · PyQt6 관제 GUI · PostgreSQL 운행 기록 · ESP32 신호등(micro-ROS)/주차장/충전소 키트.
-상세는 아래 [저장소 구성](#저장소-구성)의 각 README 참고.
-
----
-
-## 트러블슈팅 하이라이트
-
-실차 통합에서 각 파트가 겪은 문제와 해결 과정 전체는 [발표 자료](docs/media/README.md)에 정리했다. 대표 사례:
-
-| 파트 | 문제 | 해결 |
-| --- | --- | --- |
-| 관제 | 교통 토픽 QoS 불일치(BEST_EFFORT 발행 ↔ RELIABLE 구독)로 구독 무음 실패 | 센서 QoS로 통일 → [실차] 차간 추종 0.16 m |
-| 관제 | 운행 중 관제 프로세스 중단 | 두절 감지 → 세대(Epoch) 만료 → 운영자 승인 재개 — 설계된 복구가 그대로 작동 |
-| 관제 | 차량 배터리 미보고로 전 차량 배차 제외 | fail-safe 유지한 채 에이전트 고정값 보고로 우회 |
-| 비전 | 차선이 잠깐 끊길 때마다 중심선 깜빡임 | 직전 차선 0.2초 예측 유지 — 30초 기준 112회 → 31회 |
-| 비전 | 멀리서 꺼진 후미등을 모두 놓침 | 직전 위치·색 추적 결합 — Macro F1 42.65% → 91.25% |
-| 비전 | 영상 재전송이 수신을 지연시킴 (p95 723 ms) | 재전송 제거·최신 프레임 우선 — 145 ms, 10 FPS 실차 통합은 UDP 직송 |
-| 주차 | 영상 가장자리 띠를 주차선으로 오인해 엉뚱한 칸 진입 | 가장자리 띠를 선 후보에서 제외 — 이후 연속 성공(옆 2 mm·각 1° 안) |
-| 주차 | 칸 폭을 짧게 읽어 주차선에 붙음 | 측정값 대신 표준 칸 크기 고정 — 주차선 침범 0 |
-| Cargo | 3D 프린팅 잠금핀 반복 파손으로 실물 시험 중단 | 실측 물리변수 기반 PyBullet 시뮬레이션으로 검증 전환 |
-
----
-
-## 저장소 구성
-
-관제와 관리는 PyQt6 앱 하나로 통합하고, 고객 화면은 Android 앱에서 제공한다.
-Main Control과 Web Service는 Python을 사용하며, 실제 차량 구동은 기본적으로 비활성이다.
-
-| 구분 | 구성 요소 | 위치 |
-| --- | --- | --- |
-| UI | [AMO Admin](UI/MainControllerPC/AMOAdmin/README.md) | `UI/MainControllerPC/AMOAdmin` |
-| UI | [고객 앱](UI/UserMobile/AndroidApp/README.md) | `UI/UserMobile/AndroidApp` |
-| Service | [Main Control](Service/AMOMainServer/AmoMainControlService/README.md) | `Service/AMOMainServer/AmoMainControlService` |
-| Service | [Amo DB](Service/AMOMainServer/AmoDB/README.md) | `Service/AMOMainServer/AmoDB` |
-| Service | [Web Service](Service/WebServer/AmoWebService/README.md) | `Service/WebServer/AmoWebService` |
-| Service | [AI Interface](Service/AMOAIServer/AMOAIInterface/README.md) | `Service/AMOAIServer/AMOAIInterface` |
-| Service | [Vision](Service/AMOAIServer/Vision/README.md) | `Service/AMOAIServer/Vision` |
-| Equipment | [Camera Streamer](Equipment/AMOVehicle/AmoControlBoard/CameraStreamer/README.md) | `Equipment/AMOVehicle/AmoControlBoard/CameraStreamer` |
-| Equipment | [Driving Controller](Equipment/AMOVehicle/AmoControlBoard/DrivingController/README.md) | `Equipment/AMOVehicle/AmoControlBoard/DrivingController` |
-| Equipment | [Depot Controller](Equipment/AMODepot/DepotServer/DepotController/README.md) | `Equipment/AMODepot/DepotServer/DepotController` |
-| Equipment | [Parking Controller](Equipment/AMODepot/ParkingStationKit/ParkingControlBoard/ParkingController/README.md) | `Equipment/AMODepot/ParkingStationKit/ParkingControlBoard/ParkingController` |
-| Equipment | [Charging Controller](Equipment/AMODepot/ChargingStationKit/ChargingControlBoard/ChargingController/README.md) | `Equipment/AMODepot/ChargingStationKit/ChargingControlBoard/ChargingController` |
-| Equipment | [LED Controller](Equipment/SignalKit/SignalController/LEDController/README.md) | `Equipment/SignalKit/SignalController/LEDController` |
-| interfaces | [ROS 2 공용 인터페이스](interfaces/amo_msgs/README.md) | `interfaces/amo_msgs` |
-| interfaces | [TCP 계약](interfaces/tcp/README.md) | `interfaces/tcp` |
-| interfaces | [HTTP 계약](interfaces/http/README.md) | `interfaces/http` |
-| maps | [공유 지도](maps/README.md) | `maps` |
-| docker | [배포 환경](docker/README.md) | `docker` |
-| tests | [통합 검증](tests/integration/README.md) | `tests/integration` |
-
-재구성 전 실행 코드와 당시 문서는 [보존 태그](https://github.com/sesac-robotics/fms_repo_1/tree/archive/pre-reconstruction)에서 확인할 수 있다.
-
----
-
-## 개발 프로세스
-
-이 저장소는 SW Architecture 도면을 기준으로 구성했다. 검증한 구성 요소를 `dev`에서 통합하고,
-팀이 승인한 버전을 `main`에 반영한다.
-
-1. 최신 `dev`에서 개인 작업 브랜치(`feature/*`)를 만든다.
-2. 변경한 기능을 로컬에서 테스트하고 작업 브랜치에만 커밋과 푸시를 한다.
-3. `dev`를 대상으로 PR을 열고 변경 내용, 테스트 결과와 확인하지 못한 항목을 적는다. 팀원이 코드를 검토하고 필요한 테스트를 직접 실행한 뒤 `dev`에 병합한다.
-4. 팀이 통합 결과와 실물 시험 결과를 확인하고 배포를 승인하면 Git 담당자가 `dev` → `main` PR을 병합한다. `main`에 직접 푸시하지 않는다.
-
-기존 브랜치의 코드를 옮길 때는 출처 커밋을 기록하고 검증한 코드와 관련 계약, 테스트만 새 경로로 옮긴다.
-[로컬 검사 명령](docs/checks.md) · [개발 및 검증 규칙](AGENTS.md) · [아키텍처와 연동 쟁점](docs/architecture.md) · [브랜치 작업 절차](docs/workflow.md)
-
----
-
-## 팀 AMoDE
+## 팀원
 
 | 이름 | 파트 | 역할 |
-| --- | --- | --- |
-| 박병준 | 팀장 · 주행 | 프로젝트 총괄 · 차량 주행 제어 |
-| 이종서 | 관제 | Main Control(FMS) — 배차 · 경로 계획 · 교통 정리 |
-| 이영준 | 관제 | 관제 — 관제 화면 · 운행 관리 |
-| 김상원 | 주행 | 차량 주행 제어 — 차선 추종 · 커브/정지선 처리 |
+|---|---|---|
+| 박병준 (팀장) | 주행 | 프로젝트 총괄 · 차량 주행 제어 |
+| 이종서 | 관제 | 배차 · 경로 계획 · 교통 정리 |
+| 이영준 | 관제 | 관제 화면 · 운행 관리 |
+| 김상원 | 주행 | 차선 추종 · 커브·정지선 처리 |
 | 장현우 | 비전 | 차선·정지선 · 신호등·표지판 인식 |
-| 김민지 | 비전 | 주변 차량 · 탑승자 확인 |
-| 성재민 | 주차 | 주차 칸 탐색 · 진입 경로 · 자동 주차 |
-| 윤중호 | Cargo | 화물 결착·분리 기구 설계 · 물리 시뮬레이션 |
+| 김민지 | 비전 | AI Interface · 신호등·표지판 인식 통합 · 영상 전송 · Docker 배포 |
+| 성재민 | 주차 | 주차 칸 탐색 · 자동 주차 |
+| 윤중호 | Cargo | 결착·분리 기구 설계 · 물리 시뮬레이션 |
+
+원본 팀 저장소: [sesac-robotics/fms_repo_1](https://github.com/sesac-robotics/fms_repo_1)
+
+## 발표 자료
+
+<div align="center">
+
+[![발표자료 미리보기](presentation_preview.png)](presentation.pdf)
+
+</div>
+
+> 이미지를 클릭하면 [presentation.pdf](presentation.pdf) 전체(117쪽)를 GitHub PDF 뷰어로 볼 수 있습니다.
