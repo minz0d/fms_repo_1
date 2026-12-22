@@ -4,6 +4,8 @@
 
 기준은 12월 17일 18시 35분에 사용한 z25_signal이다. 북쪽에서 동쪽으로 도는 좌회전과 별도 통신 진단을 추가했다. 실행 중인 주행기에는 자동 적용되지 않는다. 같은 PC의 기존 ROS 2 환경, 주행 이미지, 공용 주행 코드, 보정 파일, ~/Documents/yolo11 환경을 사용한다. 색상 설정은 이 폴더에 있고 V2 가중치는 팀 릴리스에서 받는다.
 
+관제 연동은 [차량별 설정과 관제 실행](TEAM_SETUP.md#12월-18일-관제-연동-설정)을 따르세요. 아래 단독 주행 예시는 de7b 기준입니다. e039는 각 창에서 `K`를 전용 사본 `g3_drive_e039`로 지정하세요.
+
 ## 수정 범위와 확인 결과
 
 - 북쪽에서 동쪽으로 도는 x_n_e 구간에서 정지선 접근 중 확인한 곡선을 최대 9.5초간 참고한다. 적색 대기 중에도 짧은 유도선을 앞서 확인한 곡선과 대조한다. 녹색에서 최신 유도선과 차량 위치를 다시 확인하고 기존 경로가 유효하면 우선 사용한다.
@@ -41,7 +43,7 @@ timeout 6 ros2 topic echo --once /amode/guard_status std_msgs/msg/String --field
 ### 2. 아래 1번 PC에서 새 녹화 모니터 실행
 
 ```bash
-K=~/fms_repo_1/g3_drive
+K=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/g3_drive
 bash "$K/run_monitor.sh"
 ```
 
@@ -50,7 +52,7 @@ bash "$K/run_monitor.sh"
 ### 3. 아래 3번 PC에서 현재 위치 자동 추정
 
 ```bash
-K=~/fms_repo_1/g3_drive
+K=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/g3_drive
 bash "$K/run_relocalize.sh"
 ```
 
@@ -59,7 +61,7 @@ bash "$K/run_relocalize.sh"
 ### 4. 아래 2번 PC에서 신호등 연동본 실행
 
 ```bash
-K=~/fms_repo_1/g3_drive
+K=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/g3_drive
 AMODE_G3_Z25=1 AMODE_G3_NOLIDAR=1 AMODE_G3_SIGNAL=1 AMODE_ZEBRA_MASK=1 bash "$K/run_drive_udp.sh"
 ```
 
@@ -70,7 +72,7 @@ AMODE_G3_Z25=1 AMODE_G3_NOLIDAR=1 AMODE_G3_SIGNAL=1 AMODE_ZEBRA_MASK=1 bash "$K/
 기존 녹화를 종료하고 핑키의 현재 공용 Wi-Fi 주소를 사용한다. SSH 인증이 필요하면 노트북 터미널에 입력한다. 이 명령은 핑키의 ~/amode_diag/z26/link_probe.py 파일을 전송하고 SHA-256을 대조한 다음 실행한다. 가드와 모터에는 명령을 발행하지 않는다.
 
 ```bash
-K=~/fms_repo_1/g3_drive
+K=~/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/g3_drive
 read -rp "Pinky IPv4 " IP && bash "$K/run_diag.sh" "$IP"
 ```
 

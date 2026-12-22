@@ -2,8 +2,8 @@
 # PC 2, Pinky guard disarmed. Stop the previous PC 2 process before launching.
 set -euo pipefail
 kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-team=$HOME/fms_repo_1/Equipment/AMOVehicle/AmoControlBoard/DrivingController/basic_drive
-baseline=$HOME/amode_pc/turns_patch
+team=${AMODE_TEAM:-$kit/runtime/basic_drive}
+baseline=${AMODE_TURNS:-$kit/runtime/turns_patch}
 calib=$HOME/calib/pinky_de7b.yaml
 maps="$kit/maps"
 bash "$kit/check.sh"
